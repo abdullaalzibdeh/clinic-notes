@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Clinic Note Builder</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clinic Notes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b5d63">
+<style>
+/* VOICE clinical, quiet, fast: a tool used between patients
+   IDEA the paper clinic sheet: prepared history on top, today's visit written underneath
+   PICTURE the working form and the live note side by side
+   COLOUR white, ink, one deep teal for chosen things, amber only for flags
+   TYPE Inter, four sizes; LAYOUT list | form | note, stacking under 900px */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1416);--panel:light-dark(#f4f6f6,#161d20);--ink:light-dark(#14161a,#e7ecec);--mute:light-dark(#5b6468,#93a0a4);--line:light-dark(#dde2e3,#2a3437);--acc:light-dark(#0b5d63,#5fc4c9);--accbg:light-dark(#e3f1f1,#123236);--flag:light-dark(#8a5a00,#f0c060);--flagbg:light-dark(#fff4dc,#33290f);--ok:light-dark(#1d7a3a,#6fd08f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding-top:max(10px,env(safe-area-inset-top))!important;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px max(2vw,12px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.top h1{font-size:17px;margin:0 6px 0 0;font-weight:700;letter-spacing:-.01em}
+.top .sp{flex:1}
+.top label.d{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+.top input[type=date]{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);min-height:38px}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 13px;min-height:40px;font-size:14px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{border-color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.btn.ghost{border-color:transparent;color:var(--mute)}
+.btn.sm{min-height:34px;padding:5px 10px;font-size:13px}
+.prog{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap}
+.prog .bar{width:110px;height:8px;border-radius:8px;background:var(--line);overflow:hidden}
+.prog .bar i{display:block;height:100%;background:var(--ok);width:0}
+.menuw{position:relative}
+.menu{position:absolute;right:0;top:calc(100% + 6px);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.14);padding:6px;min-width:200px;z-index:10;display:flex;flex-direction:column}
+.mi{display:block;text-align:left;border:0;background:none;padding:11px 12px;border-radius:8px;font-size:15px;cursor:pointer}
+.mi:hover{background:var(--panel)}
+@media(max-width:700px){.top h1{display:none}.top label.d span{display:none}.prog .bar{width:60px}}
+</style>
+<header class="top">
+  <h1>Clinic Note Builder</h1>
+  <button class="btn hide" id="homeBtn">← Clinics</button>
+  <b class="hide" id="ctitle" style="font-size:15px"></b>
+  <span class="seg hide" id="modeSeg"><button data-m="clinic" class="on">Visit form</button><button data-m="review">Review notes</button><button data-m="summary">Summary</button></span>
+  <div class="prog hide" id="prog"><span id="progT"></span><span class="bar"><i id="progB"></i></span></div>
+  <label class="d hide" id="vdateL"><span>Visit date</span> <input type="date" id="vdate" aria-label="Visit date"></label>
+  <span class="sp"></span>
+  <div class="menuw hide" id="menuW"><button class="btn" id="menuBtn" aria-haspopup="true" aria-expanded="false">Menu</button>
+   <div class="menu hide" id="menu">
+    <label class="mi" for="file" id="loadBtn">Add Word list</label>
+    <button class="mi" id="addPtBtn">Add patient</button>
+    <button class="mi" id="dlBtn">Download Word</button>
+    <button class="mi" id="bkBtn">Save backup</button>
+   </div></div>
+  <input type="file" id="file" accept=".docx,.json" multiple class="hide">
+</header>
+
+<style>
+.home{max-width:820px;margin:0 auto;padding:22px max(2vw,16px) 60px}
+.home h2{font-size:28px;line-height:1.1;margin:0 0 4px;letter-spacing:-.02em}
+.home .sub{color:var(--mute);margin:0 0 18px}
+.home h3{font-size:14px;color:var(--mute);margin:26px 0 8px;font-weight:600}
+.cl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.cl.soon{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.cl .t{flex:1 1 240px}
+.cl .t b{display:block;font-size:17px;line-height:1.25}
+.cl .t span{font-size:14px;color:var(--mute)}
+.when{font-size:12px;font-weight:700;color:var(--acc);background:var(--accbg);border-radius:20px;padding:2px 8px;margin-left:6px;vertical-align:2px}
+.minibar{width:90px;height:7px;border-radius:7px;background:var(--line);overflow:hidden;display:inline-block;vertical-align:middle;margin-left:6px}
+.minibar i{display:block;height:100%;background:var(--ok)}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;background:var(--panel);margin-top:8px}
+.drop.over{border-color:var(--acc);background:var(--accbg)}
+.drop p{color:var(--mute);margin:0 0 12px;font-size:15px}
+</style>
+<section class="home hide" id="home"></section>
+
+<style>
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:calc(100vh - 60px)}
+.list{border-right:1px solid var(--line);background:var(--panel);overflow:auto;max-height:calc(100vh - 60px);position:sticky;top:60px}
+.list .hd{padding:10px 12px 8px;display:flex;gap:4px;flex-wrap:wrap}
+.list .hd button{border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:3px 10px;font-size:13px;min-height:30px}
+.list .hd button.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+.pt{display:block;width:100%;text-align:left;border:0;border-left:3px solid transparent;background:none;padding:9px 12px 9px 11px;border-bottom:1px solid var(--line)}
+.pt:hover{background:var(--bg)}
+.pt.on{background:var(--bg);border-left-color:var(--acc)}
+.pt b{display:block;font-size:14px;font-weight:600;line-height:1.3}
+.pt.seen b{color:var(--mute)}
+.pt small{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:13px;margin-top:2px;flex-wrap:wrap}
+.dot{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--mute);flex:none}
+.dot.wip{background:var(--flag);border-color:var(--flag)}
+.dot.seen{background:var(--ok);border-color:var(--ok)}
+.dot.noshow{background:var(--mute);border-color:var(--mute)}
+.tag{font-size:12px;padding:1px 7px;border-radius:20px;background:var(--accbg);color:var(--acc);font-weight:600}
+.tag.add{background:var(--flagbg);color:var(--flag)}
+.pt.addpt b{color:var(--acc)}
+.grp{padding:8px 12px 4px;font-size:12px;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line)}
+@media(max-width:900px){
+ .wrap{grid-template-columns:1fr}
+ .list{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);display:flex;overflow-x:auto;scroll-snap-type:x proximity;align-items:stretch}
+ .list .hd{flex:none;flex-direction:column;justify-content:center;border-right:1px solid var(--line)}
+ .grp{display:none}
+ .pt{flex:0 0 180px;border-bottom:0;border-left:0;border-top:3px solid transparent;scroll-snap-align:start}
+ .pt.on{border-top-color:var(--acc)}
+}
+</style>
+<main class="wrap hide" id="app">
+  <nav class="list" id="list" aria-label="Patients"></nav>
+  <div id="pane"></div>
+</main>
+
+<style>
+.review{max-width:900px;margin:0 auto;padding:16px max(2vw,14px) 60px}
+.review .rhd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.review .rhd input{flex:1;min-width:200px}
+.rc{border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden}
+.rc .h{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:10px 14px;background:var(--panel)}
+.rc .h b{font-size:17px}
+.rc .h .m{color:var(--mute);font-size:14px}
+.rc .h .sp{flex:1}
+.rc pre{margin:0;padding:12px 14px;white-space:pre-wrap;font:15px/1.55 Inter,system-ui,sans-serif}
+</style>
+<style>
+.sumv{max-width:1000px;margin:0 auto;padding:16px max(2vw,14px) 60px}
+.sumv .rhd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.sumv .rhd p{margin:0;color:var(--mute);font-size:14px;flex:1 1 260px}
+.sg{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px}
+.sc{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.sc.zero{opacity:.55}
+.sc .top2{display:flex;align-items:baseline;gap:10px}
+.sc .n{font-size:30px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;min-width:1.2em}
+.sc .l{font-weight:600;flex:1}
+.sc ul{list-style:none;margin:10px 0 0;padding:0}
+.sc li button{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;background:none;text-align:left;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.sc li button:hover{color:var(--acc)}
+.sc li small{color:var(--mute);white-space:nowrap}
+.sh2{font-size:13px;color:var(--mute);font-weight:600;margin:22px 0 8px}
+</style>
+<section class="review hide" id="review"></section>
+<section class="sumv hide" id="summary"></section>
+
+<style>
+.pane{padding:16px max(2vw,14px) 60px}
+.phd{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-start;margin-bottom:12px}
+.phd h2{font-size:24px;line-height:1.15;margin:0;letter-spacing:-.015em}
+.phd .mrn{color:var(--mute);font-size:15px;font-variant-numeric:tabular-nums}
+.flags{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.flagc{background:var(--flagbg);color:var(--flag);font-size:13px;font-weight:600;padding:4px 10px;border-radius:8px}
+.cols{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:1180px){.cols{grid-template-columns:1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.card h3{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.row>.lbl{font-size:13px;color:var(--mute);min-width:74px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:6px 12px;font-size:14px;min-height:36px;line-height:1.2}
+.chip:hover{border-color:var(--acc)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:500}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;background:var(--bg);padding:6px 12px;font-size:14px;min-height:36px;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--acc);color:var(--bg);font-weight:600}
+.seg.small button{padding:3px 9px;min-height:30px;font-size:13px}
+.seg.st button.on[data-v=seen]{background:var(--ok)}
+.seg.st button.on[data-v=noshow]{background:var(--mute)}
+input.t,select.t,textarea.t{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:7px 9px;font-size:16px;min-height:38px}
+input.t.n{width:64px;text-align:right}
+textarea.t{width:100%;resize:vertical;min-height:62px;line-height:1.45}
+.sxl{display:grid;gap:5px;margin-top:6px}
+.sxl div{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
+.sxl div span{min-width:120px;font-weight:500}
+.prepplan{font-size:13px;color:var(--mute);white-space:pre-wrap;background:var(--panel);border-radius:8px;padding:6px 9px;margin:6px 0 0}
+.hint{background:var(--flagbg);color:var(--flag);border-radius:8px;padding:6px 10px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.note{position:sticky;top:72px}
+@media(max-width:1180px){.note{position:static}}
+.note .box{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.note .prep{background:var(--panel);padding:10px 14px;font-size:14px;white-space:pre-wrap;color:var(--mute);max-height:45vh;overflow:auto;border-bottom:1px dashed var(--line)}
+.note .prep.closed{max-height:5.2em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 55%,transparent)}
+.note textarea.prepedit{display:block;width:100%;border:0;border-bottom:1px dashed var(--line);padding:10px 14px;min-height:110px;font-size:14px;background:var(--panel);resize:vertical}
+.note .plab{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;font-size:12px;color:var(--mute);background:var(--panel);gap:8px;flex-wrap:wrap}
+.note textarea#vtext{display:block;width:100%;border:0;padding:12px 14px;min-height:260px;font-size:15px;line-height:1.5;background:var(--bg);resize:vertical}
+.note .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.edited{font-size:13px;color:var(--flag)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:30;padding:16px}
+.modal>div{background:var(--bg);border-radius:14px;padding:20px;width:min(460px,100%);max-height:92vh;overflow:auto}
+.modal h4{margin:0 0 10px;font-size:18px}
+.modal p{margin:0 0 14px}
+.modal .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
+.modal label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+.modal input.t,.modal textarea.t{width:100%}
+
+.secs{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sec+.sec{border-top:1px solid var(--line)}
+.sh{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:12px 14px;min-height:50px}
+.sh:hover{background:var(--panel)}
+.stt{flex:0 0 112px;font-size:14px;font-weight:600}
+.ss{flex:1;font-size:14px;color:var(--mute);opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ss.on{color:var(--ink);opacity:1}
+.chev{width:8px;height:8px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;flex:none}
+.sec.open .chev{transform:rotate(45deg)}
+.sec.open{background:var(--panel)}
+.sec.open .sh{padding-bottom:4px}
+.sb{padding:0 14px 12px}
+.sb .row{margin:8px 0}
+.sb textarea.t{margin-top:4px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:5px 11px;font-size:14px;min-height:34px;line-height:1.2;color:var(--ink)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.more{border:0;background:none;color:var(--acc);font-size:14px;font-weight:500;padding:6px 4px;min-height:34px}
+.note-s{font-size:13px;color:var(--mute)}
+.fr{min-height:52px;margin-top:6px}
+.sexq{outline:2px solid var(--flag);outline-offset:2px;border-radius:8px}
+.req{font-size:13px;font-weight:600;color:#c62828}
+.reqbar{margin-top:10px;padding:8px 12px;border-radius:8px;background:light-dark(#fdecea,#3a1513);color:light-dark(#b3261e,#ffb4ab);font-size:14px;font-weight:600}
+.sublbl{font-size:13px;color:var(--mute);margin:12px 0 -2px;font-weight:600}
+.quick .sp,.bar .sp{flex:1}
+.phd{justify-content:space-between}
+.who .mrn{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+.seg.mini{border-radius:7px}.seg.mini button{padding:2px 8px;min-height:28px;font-size:13px;color:var(--mute)}
+.seg.mini button.on{color:var(--bg)}
+@media(max-width:600px){.stt{flex-basis:92px}.sh{padding:12px}}
+</style>
+<div id="nosave" class="hide" style="position:sticky;top:0;z-index:20;background:#b3261e;color:#fff;padding:10px 16px;font-size:15px;font-weight:600">This browser is not saving your entries. Copy each note into the EHR right after the patient, or open the app in another browser.</div>
+<div class="toast" id="toast"></div>
+<div class="modal hide" id="modal"><div id="mbody"></div></div>
+
+<script src="jszip.min.js"></script>
+<script>
+{
+const KEY='clinicNoteBuilder.v1';
+const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+const SX=['Headache','Dizziness','Nausea/vomiting','Seizures','Weakness','Numbness','Visual changes','Hearing loss','Gait imbalance','Speech difficulty','Memory/cognitive changes','Fatigue','Pain'];
+const TR=[['','—'],['new','new'],['improving','improving'],['stable','stable'],['worsening','worsening']];
+const WITH=['Alone','Wife','Husband','Son','Daughter','Family'];
+const IMG=[['stable','Stable'],['response','Response'],['progression','Progression'],['new','New lesion(s)'],['mixed','Mixed'],['equivocal','Equivocal'],['notavail','Not on PACS'],['pending','Pending']];
+const IMGTXT={stable:'stable disease with no evidence of progression',response:'interval response',progression:'disease progression',new:'new brain lesion(s)',mixed:'mixed response',equivocal:'equivocal findings (post-treatment changes vs progression)'};
+const DISC=[['consent','RT role, benefits & side effects + written consent'],['mri','MRI report discussed'],['delivered','Plan delivered to patient'],['role','Role of RT'],['se','RT benefits & side effects'],['opts','Treatment options'],['needmdc','Need for MDC'],['sdm','Shared decision'],['agree','Agreed on plan'],['qa','Questions answered'],['family','Family only (patient unaware)']];
+const TOX=['Fatigue','Headache','Nausea','Vomiting','Anorexia','Alopecia','Skin reaction','Scalp erythema','Ear/otitis','Mucositis','Dysphagia','Odynophagia','Diarrhea','Cough','Pain','Seizures','Weakness','Low blood counts'];
+const OTVACT=[['cont','Continue RT as planned'],['hold','Hold RT'],['weekly','Review next week'],['antiem','Antiemetics'],['dexinc','Increase dexamethasone'],['skin','Topical skin care'],['mouth','Mouthwash'],['analg','Analgesia'],['cbc','Repeat CBC']];
+const OTVTXT={cont:'Continue radiotherapy as planned.',hold:'Hold radiotherapy.',weekly:'Review in the clinic next week.',antiem:'Antiemetics prescribed.',dexinc:'Dexamethasone dose increased.',skin:'Topical skin care advised.',mouth:'Mouthwash prescribed.',analg:'Analgesics prescribed.',cbc:'Repeat CBC.'};
+const TYPES={fu:'F/U',new:'New',ref:'Ref',otv:'On RT',mdc:'MDC'};
+const ATT=[['radonc','Radiation oncology'],['medonc','Medical oncology'],['nsurg','Neurosurgery'],['nrad','Neuroradiology'],['npath','Neuropathology'],['nucmed','Nuclear medicine'],['pedonc','Pediatric oncology']];
+const DEC=[['surg','Surgery','Surgery.'],['bx','Biopsy','Biopsy.'],['adjrt','Adjuvant RT','Adjuvant radiotherapy.'],['ccrt','Chemoradiotherapy','Concurrent chemoradiotherapy.'],['srs','SRS','SRS.'],['hsrt','HSRT','HSRT.'],['wbrt','WBRT','WBRT.'],['csi','CSI','CSI.'],['sys','Systemic therapy','Systemic therapy.'],['fu','Surveillance MRI','Active surveillance with follow-up MRI.'],['workup','Further work-up','Further work-up.'],['bsc','Best supportive care','Best supportive care.'],['rediscuss','Re-discuss at MDC','Re-discuss at MDC.']];
+const RTK=[['wbrt','WBRT'],['srs','SRS'],['hsrt','HSRT'],['pci','PCI'],['ebrt','radiotherapy']];
+const ACT=[['srs','SRS'],['hsrt','HSRT'],['wbrt','WBRT'],['pci','PCI'],['ebrt','EBRT'],['ctsim','CT simulation'],['mrsim','MR simulation'],['mdc','MDC']];
+const REF=[['neuro','Neurology','neurology'],['medonc','Med onc','medical oncology'],['med','Medicine','internal medicine'],['ophth','Ophthalmology','ophthalmology'],['ent','ENT','ENT'],['nsurg','Neurosurgery','neurosurgery'],['endo','Endocrinology','endocrinology'],['pall','Palliative care','palliative care'],['physio','Physiotherapy','physiotherapy'],['psych','Psychiatry','psychiatry']];
+const DOSE={hsrt:['25Gy/5Fx','30Gy/5Fx','27Gy/3Fx'],wbrt:['20Gy/5Fx','30Gy/10Fx','HA-WBRT 30Gy/10Fx'],pci:['25Gy/10Fx','HA-PCI 25Gy/10Fx'],srs:['15Gy/1Fx','18Gy/1Fx','20Gy/1Fx','22Gy/1Fx','24Gy/1Fx'],ebrt:[]};
+
+let S=null,cur=0,dl=null,mode='home',filt='all',prepOpen=false,LIB=[];
+let INL={clinics:[],data:{}};
+
+function blankEnc(p){return{with:'',refFrom:'',well:false,sx:{},sxFree:'',ster:'',sterDose:'',ecog:'',exam:'',examFree:'',img:false,imgDate:p.mriDate||'',imgRes:'',imgFree:'',disc:[],rtc:false,rtcN:'4',rtcU:'months',rtcImg:'brain MRI',act:{},dose:{},planFree:'',extra:'',keepPlan:false,virtual:false,virtReason:'',visitFree:'',statusFree:'',discFree:'',att:{},caseFree:'',pathRev:false,pathFree:'',dec:{},decFree:'',tox:{},fx:(p.fx||[])[0]||'',fxT:(p.fx||[])[1]||''}}
+
+/* storage: IndexedDB (large), falling back to localStorage, then memory */
+const DB=(()=>{let dbp=null,mem={};
+  const open=()=>dbp||(dbp=new Promise((res,rej)=>{try{const r=indexedDB.open('clinicNoteBuilder',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}));
+  const tx=async(mode,fn)=>{const db=await open();return new Promise((res,rej)=>{const t=db.transaction('kv',mode),st=t.objectStore('kv');const r=fn(st);t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)})};
+  const ls={get:k=>{try{const v=localStorage.getItem('cnb:'+k);return v?JSON.parse(v):(mem[k]??null)}catch(e){return mem[k]??null}},set:(k,v)=>{mem[k]=v;try{localStorage.setItem('cnb:'+k,JSON.stringify(v))}catch(e){}},del:k=>{delete mem[k];try{localStorage.removeItem('cnb:'+k)}catch(e){}},keys:()=>{const o=new Set(Object.keys(mem));try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('cnb:'))o.add(k.slice(4))}}catch(e){}return[...o]}};
+  return{
+    get:async k=>{try{return(await tx('readonly',st=>st.get(k)))??null}catch(e){return ls.get(k)}},
+    set:async(k,v)=>{try{await tx('readwrite',st=>st.put(v,k))}catch(e){ls.set(k,v)}},
+    del:async k=>{try{await tx('readwrite',st=>st.delete(k))}catch(e){ls.del(k)}},
+    keys:async()=>{try{return(await tx('readonly',st=>st.getAllKeys()))||[]}catch(e){return ls.keys()}}
+  }})();
+let saveT=null,pending=Promise.resolve();
+function save(){if(!S)return;clearTimeout(saveT);const snap=S;saveT=setTimeout(()=>{saveT=null;pending=DB.set('clinic:'+snap.id,JSON.parse(JSON.stringify(snap))).catch(()=>toast('Could not save in this browser. Save a backup now.'))},250)}
+function flush(){if(saveT&&S){clearTimeout(saveT);saveT=null;pending=DB.set('clinic:'+S.id,JSON.parse(JSON.stringify(S))).catch(()=>{})}return pending}
+addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
+function load(){try{const v=localStorage.getItem(KEY);return v?JSON.parse(v):null}catch(e){return null}}
+function migrate(d){
+  if(!d||!d.patients)return null;
+  if(!d.docs){d.docs=d.doc?[{name:d.name||'clinic.docx',doc:d.doc}]:[];d.patients.forEach((p,i)=>{p.src={d:0,r:p.i??i}});delete d.doc}
+  d.patients.forEach((p,i)=>{if(p.status==null)p.status=p.done?'seen':'';delete p.done;if(!p.id)p.id='p'+Date.now().toString(36)+i;if(p.enc&&p.enc.keepPlan==null)p.enc.keepPlan=true;if(!p.flags)p.flags=[];if(p.enc){p.enc=Object.assign(blankEnc(p),p.enc);if(!p.enc.tox)p.enc.tox={};if(p.enc.fx==null){p.enc.fx='';p.enc.fxT=''}}});
+  if(!d.id)d.id='c'+Date.now().toString(36);if(!d.title)d.title=(d.docs[0]&&d.docs[0].name||'Clinic').replace(/\.docx$/i,'').replace(/_/g,' ');if(!d.kind)d.kind='neuro';
+  return d
+}
+
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2200)}
+function dialog(html,onOpen){return new Promise(r=>{const m=$('#modal');$('#mbody').innerHTML=html;m.classList.remove('hide');
+  const done=v=>{m.classList.add('hide');m.onclick=null;r(v)};
+  m.onclick=ev=>{const b=ev.target.closest('[data-r]');if(b)done(b.dataset.r==='x'?null:(onOpen?onOpen(b.dataset.r):b.dataset.r));else if(ev.target===m)done(null)};
+  const f=$('#mbody input,#mbody button.pri');if(f)f.focus()})}
+function ask(msg,yes){return dialog('<p>'+esc(msg)+'</p><div class="acts"><button class="btn" data-r="x">Cancel</button><button class="btn pri" data-r="y">'+esc(yes||'Yes')+'</button></div>').then(v=>v==='y')}
+
+function todayISO(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function fmtDate(iso){if(!iso)return'';const [y,m,d]=iso.split('-');return String(+d).padStart(2,'0')+'/'+MON[+m-1]+'/'+y}
+
+/* ---------- Word parsing ---------- */
+function b64(buf){let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+function unb64(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u.buffer}
+function kids(el,name){return Array.from(el.childNodes).filter(n=>n.nodeType===1&&n.namespaceURI===W&&n.localName===name)}
+function paraText(p){let s='';const walk=n=>{for(const c of n.childNodes){if(c.nodeType!==1)continue;if(c.namespaceURI===W){const l=c.localName;if(l==='t')s+=c.textContent;else if(l==='tab')s+='\t';else if(l==='br'||l==='cr')s+='\n';else if(l==='del'||l==='delText'||l==='instrText')continue;else walk(c)}else walk(c)}};walk(p);return s}
+function cellParas(tc){return Array.from(tc.childNodes).filter(n=>n.nodeType===1&&n.namespaceURI===W&&(n.localName==='p'||n.localName==='sdt')).flatMap(n=>n.localName==='p'?[n]:Array.from(n.getElementsByTagNameNS(W,'p')))}
+function nested(t){let n=t.parentNode;while(n&&n.nodeType===1){if(n.localName==='tbl')return true;n=n.parentNode}return false}
+function patientRows(doc){
+  const rows=[];
+  for(const tbl of Array.from(doc.getElementsByTagNameNS(W,'tbl'))){
+    if(nested(tbl))continue;
+    for(const tr of kids(tbl,'tr')){const tcs=kids(tr,'tc');if(tcs.length<2)continue;
+      const L=cellParas(tcs[0]).map(paraText).join('\n'),R=cellParas(tcs[tcs.length-1]).map(paraText).join('\n');
+      if(!L.trim()&&!R.trim())continue;
+      if(!/\d{4,}/.test(L)&&/mrn|name|patient/i.test(L))continue;
+      rows.push({tr,tbl,tc:tcs[tcs.length-1],L,R})}
+  }
+  return rows
+}
+function guessType(t){
+  if(/\breferred for\b|\breferred to (us|our|radiation|rad|clinic)|\breferral (to|for) (radiation|rt|rad)/i.test(t))return'ref';
+  if(/(received|completed|finished|s\/p)[^.\n]{0,70}\b(srs|fsrt|hsrt|ebrt|wbrt|csi|radiotherapy|gy)\b/i.test(t)||/\b(srs|fsrt|hsrt|ebrt|wbrt|radiotherapy)\b[^.\n]{0,70}(completed|finished|end date)/i.test(t))return'fu';
+  return'new'
+}
+function sexScore(t){const f=(t.match(/\b(female|woman|lady|girl)\b/gi)||[]).length,m=(t.match(/\b(male|man|gentleman|boy)\b/gi)||[]).length;return f&&!m?1:m&&!f?-1:0}
+function guessSex(t){const sc=sexScore(t);return sc>0?'F':sc<0?'M':''}
+function lastMri(t){
+  const re=/MRI[^\n]{0,60}?((\d{1,2})[\/.\- ](\d{1,2}|[A-Za-z]{3,9})[\/.\- ,]+(\d{4})|([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4}))/g;let m,last='';
+  while((m=re.exec(t)))last=m[1];return last.replace(/\s+/g,' ').trim().replace(/[A-Za-z]{3,9}/,w=>w[0].toUpperCase()+w.slice(1).toLowerCase())
+}
+function findFx(t){let m,last=null;const res=[/\b(?:fx|fractions?)\s*[:#]?\s*(\d{1,2})\s*(?:\/|of|out of)\s*(\d{1,2})\b/gi,/\b(\d{1,2})\s*(?:\/|of|out of)\s*(\d{1,2})\s*(?:fx|fractions?)\b/gi,/\breceived\s+(\d{1,2})\s+(?:fx|fractions?)\b()/gi];
+  for(const re of res)while((m=re.exec(t))){const a=+m[1],b=m[2]?+m[2]:0;const pre=t.slice(Math.max(0,m.index-4),m.index);if(/gy\s*$/i.test(pre)||(b&&a>b))continue;if(!last||m.index>last.i)last={i:m.index,v:[String(a),b?String(b):'']}}
+  if(last&&!last.v[1]){const g=t.match(/\d+(?:\.\d+)?\s*Gy\s*\/\s*(\d{1,2})\s*(?:fx|fractions?)\b/i);if(g&&+g[1]>=+last.v[0])last.v[1]=g[1]}
+  return last?last.v:null}
+function splitPrep(t){const lines=(t||'').replace(/\s+$/,'').split('\n');let i=-1;lines.forEach((l,k)=>{if(/^\s*plan\s*:/i.test(l))i=k});
+  if(i<0)return{body:lines.join('\n'),plan:''};return{body:lines.slice(0,i).join('\n').replace(/\s+$/,''),plan:lines.slice(i).join('\n')}}
+function splitVisit(t){const lines=t.split('\n');let i=-1;lines.forEach((l,k)=>{if(/^\s*(plan|mdc decision)\s*:/i.test(l))i=k});
+  if(i<0)return{visit:t.replace(/\s+$/,''),plan:''};return{visit:lines.slice(0,i).join('\n').replace(/\s+$/,''),plan:lines.slice(i).join('\n')}}
+const uid=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+async function parseDocx(buf){
+  if(!window.JSZip)throw new Error('Could not load the Word reader. Check the connection and reload.');
+  let zip;try{zip=await JSZip.loadAsync(buf.slice(0))}catch(e){throw new Error('That file is not a readable .docx')}
+  const f=zip.file('word/document.xml');if(!f)throw new Error('No document found inside that file');
+  const rows=patientRows(new DOMParser().parseFromString(await f.async('string'),'application/xml'));
+  if(!rows.length)throw new Error('No two-column patient table found');
+  return rows
+}
+function rowsToPatients(rows,d,kind){return rows.map((r,i)=>{const lines=r.L.split('\n').map(s=>s.trim()).filter(Boolean);
+    const mi=lines.findIndex(l=>/^\d{4,}$/.test(l));const mrn=mi>=0?lines[mi]:'';const rest=lines.filter((_,k)=>k!==mi);
+    const p={id:uid(),sexQ:sexScore(r.R)===0,src:{d,r:i},mrn,name:rest[0]||('Patient '+(i+1)),flags:rest.slice(1),prep:r.R,sex:guessSex(r.R),type:kind==='floor'?'otv':kind==='mdc'?'mdc':guessType(r.R),mriDate:lastMri(r.R),fx:findFx(r.R),status:'',override:null};
+    p.enc=blankEnc(p);return p})}
+async function addDocs(files,kind){ /* files: [{name,buf}] into current S */
+  const have=new Set(S.patients.map(p=>p.mrn).filter(Boolean));let added=0,skipped=0;
+  for(const f of files){let rows;try{rows=await parseDocx(f.buf)}catch(e){toast(f.name+': '+e.message);continue}
+    const d=S.docs.length;S.docs.push({name:f.name,doc:b64(f.buf)});let n=0;
+    for(const p of rowsToPatients(rows,d,kind)){if(p.mrn&&have.has(p.mrn)){skipped++;continue}have.add(p.mrn);
+      const fa=S.patients.findIndex(q=>q.addon);if(fa>=0)S.patients.splice(fa,0,p);else S.patients.push(p);n++}
+    if(!n)S.docs.pop();added+=n}
+  return{added,skipped}
+}
+function newClinic(o){return{id:o.id||('c'+Date.now().toString(36)),title:o.title,kind:o.kind||'neuro',lib:!!o.lib,docs:[],date:o.date||todayISO(),dateSet:!!o.date,patients:[]}}
+async function openClinic(id){
+  flush();
+  let d=await DB.get('clinic:'+id);
+  if(!d){const L=LIB.find(x=>'lib-'+x.id===id);if(!L){toast('Clinic not found');return}
+    let data=INL.data[L.id];if(!data){try{const r=await fetch(L.file);if(!r.ok)throw 0;data=await r.json()}catch(e){toast('Could not load this clinic. Check the connection.');return}}
+    S=newClinic({id,title:L.title,kind:L.kind,date:L.date,lib:true});
+    await addDocs(data.docs.map(x=>({name:x.name,buf:unb64(x.b64)})),L.kind);
+    S.patients.forEach(p=>p.status='');
+    const sd=data.seed||{};
+    S.patients.forEach(p=>{const x=sd[p.mrn];if(!x)return;if(x.sex)p.sex=x.sex;if(x.type)p.type=x.type;Object.assign(p.enc,x.enc||{});if(x.override!=null)p.override=x.override;p.status=x.status||'seen'});
+    (data.addons||[]).forEach(a=>{const p={id:uid(),src:null,addon:true,mrn:a.mrn||'',name:a.name,flags:[],prep:a.prep||'',sex:a.sex||'M',type:a.type||'new',mriDate:'',fx:null,status:a.status||'seen',override:a.override??null};p.enc=Object.assign(blankEnc(p),a.enc||{});S.patients.push(p)});
+  }else S=migrate(d);
+  if(!S.dateSet)S.date=todayISO();
+  cur=0;mode='clinic';filt='all';save();flush();DB.set('last',S.id);boot();window.scrollTo(0,0)
+}
+/* ---------- note composition ---------- */
+function pro(p){return p.sex==='F'?{He:'She',he:'she',his:'her',him:'her'}:p.sex==='M'?{He:'He',he:'he',his:'his',him:'him'}:{He:'[He/She]',he:'[he/she]',his:'[his/her]',him:'[him/her]'}}
+function list(a){return a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1]}
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+function dot(s){s=s.trim();return!s?'':/[.!?:]$/.test(s)?s:s+'.'}
+function rtNames(e){return RTK.filter(([k])=>e.act[k]).map(([,l])=>l)}
+function planLines(e){
+  const L=[];
+  OTVACT.forEach(([k])=>{if(e.act[k])L.push(OTVTXT[k])});
+  if(e.rtc){const n=e.rtcN||'?';L.push('RTC in '+n+' '+(n==='1'?e.rtcU.replace(/s$/,''):e.rtcU)+(e.rtcImg?' with new '+e.rtcImg:'')+'.')}
+  const A=e.act,D=k=>e.dose[k]?', '+e.dose[k]:'';
+  if(A.mdc)L.push('For MDC.');
+  for(const k of ['srs','hsrt','wbrt','pci','ebrt'])if(A[k])L.push('For '+k.toUpperCase()+D(k)+'.');
+  if(A.ctsim&&A.mrsim)L.push('For CT and MR simulations.');else if(A.ctsim)L.push('For CT simulation.');else if(A.mrsim)L.push('For MR simulation.');
+  const ref=REF.filter(r=>A[r[0]]).map(r=>r[2]);if((e.refOther||'').trim())ref.push(e.refOther.trim());
+  if(ref.length)L.push('Refer to '+list(ref)+'.');
+  e.planFree.split('\n').map(s=>s.trim()).filter(Boolean).forEach(s=>L.push(dot(s)));
+  return L
+}
+function steroidBits(e,P){const a=[];if(e.ster==='none')a.push('Not on steroids.');if(e.ster==='on')a.push(P.He+' is on dexamethasone'+(e.sterDose?' '+e.sterDose:'')+'.');if(e.ster==='taper')a.push(P.He+' is tapering dexamethasone'+(e.sterDose?' ('+e.sterDose+')':'')+'.');if(e.ster==='off')a.push('Steroids were stopped.');if(e.ecog!=='')a.push('ECOG '+e.ecog+'.');if(e.statusFree.trim())a.push(dot(cap(e.statusFree.trim())));return a}
+function examPara(e){if(e.virtual)return'';const f=e.examFree.trim();if(e.exam!=='intact'&&!f)return'';return'On examination: '+(e.exam==='intact'?'neurologically intact.'+(f?' ':''):'')+(f?dot(f):'')}
+function firstLine(p,e,acc,lead){return lead+(acc&&!e.virtual?', '+acc:'')+'.'+(e.virtual&&e.virtReason.trim()?' '+dot(cap(e.virtReason.trim())):'')+(e.visitFree.trim()?' '+dot(cap(e.visitFree.trim())):'')}
+function accOf(e,P){return e.with&&e.with!=='Alone'?e.with==='Family'?'accompanied by family':'accompanied by '+P.his+' '+e.with.toLowerCase():e.with==='Alone'?'alone':''}
+function visitNote(p){
+  const e=p.enc,P=pro(p),out=[];
+  if(p.type==='mdc')return mdcNote(p);
+  const acc=accOf(e,P);
+  if(p.type==='otv')return otvNote(p,acc);
+  const lead=e.virtual?'Patient was called virtually':p.type==='new'?'Patient was seen in the clinic for the first time':p.type==='ref'?'Patient was seen in the clinic as a referral'+(e.refFrom.trim()?' from '+e.refFrom.trim():''):'Patient was seen in the clinic for follow-up';
+  out.push(firstLine(p,e,acc,lead));
+  const S2=[];
+  const sx=Object.entries(e.sx).map(([k,t])=>(t==='new'?'new ':'')+k.toLowerCase()+(t&&t!=='new'?' ('+t+')':''));
+  const sf=e.sxFree.trim(),apart=/^(apart|except|other than)\b/i.test(sf);
+  if(e.well&&!sx.length)S2.push(apart?P.He+' has no active complaints '+sf.replace(/[.\s]+$/,'')+' and is doing well.':P.He+' has no active complaints and is doing well.');
+  if(sx.length)S2.push(P.He+' complains of '+list(sx)+'.');
+  if(sf&&!(apart&&e.well&&!sx.length))S2.push(dot(cap(sf)));
+  S2.push(...steroidBits(e,P));
+  if(S2.length)out.push(S2.join(' '));
+  const ex=examPara(e);if(ex)out.push(ex);
+  const S3=[],D=new Set(e.disc);
+  const fam=acc&&e.with!=='Alone'&&!e.virtual;
+  const who=fam?P.him+' and '+(e.with==='Family'?'the family':P.his+' '+e.with.toLowerCase()):P.him;
+  if(e.img){
+    const d=e.imgDate.trim();
+    if(e.imgRes==='notavail')S3.push('The MRI'+(d?' dated '+d:'')+' is not available for review on PACS.');
+    else if(e.imgRes==='pending')S3.push('MRI'+(d?' scheduled on '+d:' is pending')+'.');
+    else S3.push('We discussed the new MRI report'+(d?' (dated '+d+')':'')+' with '+who+(IMGTXT[e.imgRes]?', which showed '+IMGTXT[e.imgRes]:'')+'.');
+  }else if(D.has('mri'))S3.push('We discussed the new MRI report with '+who+'.');
+  if(e.imgFree.trim())S3.push(dot(cap(e.imgFree.trim())));
+  const topics=[];
+  if(D.has('role')&&!D.has('consent'))topics.push('the role of radiotherapy');
+  if(D.has('se')&&!D.has('consent'))topics.push('the expected benefits and possible acute and late side effects of radiotherapy');
+  if(D.has('opts'))topics.push('the available treatment options');if(D.has('needmdc'))topics.push('the need for MDC discussion');
+  if(topics.length)S3.push('We discussed '+list(topics)+'.');
+  if(D.has('consent')){const n=rtNames(e);S3.push('The role of '+(n.length?list(n):'radiotherapy')+' was discussed along with its benefits and side effects. A written consent was signed.')}
+  if(D.has('family'))S3.push('Discussion was held with the family; the patient is not aware of the diagnosis, as per the family’s wishes.');
+  if(D.has('sdm'))S3.push('A shared decision was made with '+who+'.');
+  if(D.has('qa'))S3.push('All questions were answered.');
+  if(D.has('agree'))S3.push((fam?'The patient and family':'The patient')+' agreed on the plan.');
+  if(D.has('delivered'))S3.push('The plan was delivered to the patient.');
+  if(e.discFree.trim())S3.push(dot(cap(e.discFree.trim())));
+  if(S3.length)out.push(S3.join(' '));
+  if(e.extra.trim())out.push(e.extra.trim());
+  const pb=planBlock(p);if(pb)out.push(pb);
+  return out.join('\n\n')
+}
+function otvNote(p,acc){
+  const e=p.enc,P=pro(p),out=[];
+  out.push(firstLine(p,e,acc,(e.virtual?'Patient was called virtually while on radiotherapy':'Patient was seen in the clinic while on radiotherapy')+(e.fx?', after receiving '+e.fx+(e.fxT?' of '+e.fxT:'')+' fraction'+(e.fx==='1'&&!e.fxT?'':'s'):'')));
+  const S2=[],tx=Object.entries(e.tox).map(([k,g])=>(g?'grade '+g+' ':'')+k.toLowerCase());
+  if(e.well&&!tx.length)S2.push(P.He+' is tolerating treatment well with no significant toxicity.');
+  if(tx.length)S2.push(P.He+' reports '+list(tx)+'.');
+  if(e.sxFree.trim())S2.push(dot(cap(e.sxFree.trim())));
+  S2.push(...steroidBits(e,P));
+  if(S2.length)out.push(S2.join(' '));
+  const ex=examPara(e);if(ex)out.push(ex);
+  const D=new Set(e.disc),S3=[];
+  if(D.has('qa'))S3.push('All questions were answered.');
+  if(D.has('agree'))S3.push('The patient agreed on the plan.');
+  if(D.has('delivered'))S3.push('The plan was delivered to the patient.');
+  if(e.discFree.trim())S3.push(dot(cap(e.discFree.trim())));
+  if(S3.length)out.push(S3.join(' '));
+  if(e.extra.trim())out.push(e.extra.trim());
+  const pb=planBlock(p);if(pb)out.push(pb);
+  return out.join('\n\n')
+}
+function mdcNote(p){
+  const e=p.enc,out=[];
+  const at=ATT.filter(([k])=>e.att[k]).map(([,l])=>l.toLowerCase());
+  out.push('The case was discussed at the multidisciplinary clinic (MDC)'+(at.length?', attended by '+list(at):'')+'.');
+  if(e.caseFree.trim())out.push(e.caseFree.trim());
+  const R=[];const d=e.imgDate.trim();
+  if(e.img||e.imgRes)R.push('Imaging was reviewed'+(d?' (MRI dated '+d+')':'')+(IMGTXT[e.imgRes]?': '+IMGTXT[e.imgRes]:'')+'.');
+  if(e.imgFree.trim())R.push(dot(cap(e.imgFree.trim())));
+  if(R.length)out.push(R.join(' '));
+  const Pt=[];if(e.pathRev)Pt.push('Pathology was reviewed.');if(e.pathFree.trim())Pt.push(dot(cap(e.pathFree.trim())));
+  if(Pt.length)out.push(Pt.join(' '));
+  if(e.extra.trim())out.push(e.extra.trim());
+  const L=DEC.filter(([k])=>e.dec[k]).map(([k,,t])=>e.dose[k]?t.replace(/\.$/,', '+e.dose[k]+'.'):t);
+  e.decFree.split('\n').map(x=>x.trim()).filter(Boolean).forEach(x=>L.push(dot(x)));
+  if(L.length)out.push('MDC decision:\n'+L.join('\n'));
+  return out.join('\n\n')
+}
+function planBlock(p){const e=p.enc,pl=planLines(e),raw=splitPrep(p.prep).plan;
+  if(e.keepPlan===true&&raw)return raw+(pl.length?'\n'+pl.join('\n'):'');
+  return pl.length?'Plan:\n'+pl.join('\n'):''}
+function missing(p){const m=[];if(p.override!=null){if(!splitVisit(p.override).plan.replace(/^\s*(plan|mdc decision)\s*:/i,'').trim())m.push(p.type==='mdc'?'Decision':'Plan');return m}
+  if(!p.sex&&p.type!=='mdc')m.push('He/She');
+  const t=splitVisit(visitNote(p)).plan.replace(/^\s*(plan|mdc decision)\s*:/i,'').trim();if(!t)m.push(p.type==='mdc'?'Decision':'Plan');return m}
+function visitText(p){return p.override!=null?p.override:visitNote(p)}
+function vhead(p){return p.enc&&p.enc.virtual?'VIRTUAL CLINIC\n\n':''}
+function fullNote(p){const v=visitText(p).trim(),b=p.type==='mdc'?(p.prep||'').replace(/\s+$/,''):splitPrep(p.prep).body;return vhead(p)+(b?b+(v?'\n\n':''):'')+v}
+function touched(p){return JSON.stringify(p.enc)!==JSON.stringify(blankEnc(p))||p.override!=null}
+
+/* ---------- render ---------- */
+function boot(){
+  const inC=!!S&&mode!=='home';
+  ['#homeBtn','#ctitle','#modeSeg','#prog','#vdateL','#menuW'].forEach(x=>$(x).classList.toggle('hide',!inC));
+  ['#dlBtn','#bkBtn'].forEach(x=>$(x).classList.toggle('hide',!dl));closeMenu();
+  $('#home').classList.toggle('hide',inC);
+  $('#app').classList.toggle('hide',!(inC&&mode==='clinic'));$('#review').classList.toggle('hide',!(inC&&mode==='review'));$('#summary').classList.toggle('hide',!(inC&&mode==='summary'));
+  if(!inC){renderHome();return}
+  if(cur>=S.patients.length)cur=Math.max(0,S.patients.length-1);
+  $('#ctitle').textContent=S.title;$('#vdate').value=S.date;
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+  renderProg();
+  if(mode==='clinic'){renderList();renderPane()}else if(mode==='review')renderReview();else renderSummary()
+}
+function dayDiff(iso){const t=new Date(todayISO()+'T00:00'),d=new Date(iso+'T00:00');return Math.round((d-t)/864e5)}
+async function renderHome(){
+  await pending;
+  const keys=(await DB.keys()).filter(k=>String(k).startsWith('clinic:'));
+  const mine=[];for(const k of keys){const d=await DB.get(k);if(d&&d.patients)mine.push(d)}
+  const byId=Object.fromEntries(mine.map(d=>[d.id,d]));
+  const items=LIB.map(L=>({id:'lib-'+L.id,title:L.title,date:L.date,kind:L.kind,n:L.n,st:byId['lib-'+L.id],lib:true}));
+  const shown=new Set(items.map(i=>i.id));
+  mine.filter(d=>!shown.has(d.id)).forEach(d=>items.push({id:d.id,title:d.title,date:d.date,kind:d.kind,n:d.patients.length,st:d,lib:!!d.lib}));
+  items.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const up=items.filter(i=>i.date&&dayDiff(i.date)>=0).sort((a,b)=>a.date.localeCompare(b.date)),soon=up[0]&&up[0].id;
+  const card=i=>{const st=i.st,n=st?st.patients.length:i.n,seen=st?st.patients.filter(p=>p.status==='seen').length:0,dd=i.date?dayDiff(i.date):null;
+    return'<div class="cl'+(i.id===soon?' soon':'')+'"><div class="t"><b>'+esc(i.title)+(dd===0?'<span class="when">Today</span>':dd===1?'<span class="when">Tomorrow</span>':'')+'</b><span>'+(i.date?esc(fmtDate(i.date))+' \u00b7 ':'')+({floor:'Floor (on treatment)',mdc:'MDC'}[i.kind]||'Neuro clinic')+' \u00b7 '+n+' patients'+(st?' \u00b7 seen '+seen+'/'+n+'<span class="minibar"><i style="width:'+(n?100*seen/n:0)+'%"></i></span>':' \u00b7 not started')+'</span></div>'+
+      '<button class="btn pri" data-open="'+esc(i.id)+'">Open</button>'+(st?'<button class="btn ghost sm" data-del="'+esc(i.id)+'" data-lib="0">Delete</button>':'')+'</div>'};
+  $('#home').innerHTML='<h2>Clinics</h2><p class="sub">Tap a clinic to open it. Your entries save in this browser as you type.</p>'+
+    (items.length?items.map(card).join(''):'<p>No clinics yet. Load your Word list below.</p>')+
+    '<h3>Load a Word list or backup</h3><div class="drop" id="drop"><p>Drop one or more .docx files here, or a backup (.json).</p><label class="btn" for="file">Choose files</label></div>';
+}
+function renderProg(){const n=S.patients.length,s=S.patients.filter(p=>p.status==='seen').length,ns=S.patients.filter(p=>p.status==='noshow').length;
+  $('#progT').textContent='Seen '+s+'/'+n+(ns?' · '+ns+' no-show':'');$('#progB').style.width=(n?100*(s+ns)/n:0)+'%'}
+function stCls(p){return p.status==='seen'?'seen':p.status==='noshow'?'noshow':touched(p)?'wip':''}
+function renderList(){
+  const F=[['all','All'],['unseen','Unseen'],['seen','Seen']];
+  const show=p=>filt==='all'||(filt==='seen'?p.status==='seen':p.status!=='seen'&&p.status!=='noshow');
+  let html='<div class="hd">'+F.map(([v,l])=>'<button data-f="'+v+'" class="'+(filt===v?'on':'')+'">'+l+'</button>').join('')+'</div>';
+  let lastD=-2;
+  S.patients.forEach((p,i)=>{if(!show(p))return;
+    const g=p.addon?-1:p.src.d;if(g!==lastD&&(S.docs.length>1||p.addon)){html+='<div class="grp">'+esc(p.addon?'Added in clinic':S.docs[g].name.replace(/\.docx$/i,''))+'</div>';lastD=g}
+    html+='<button class="pt'+(i===cur?' on':'')+(p.status==='seen'?' seen':'')+'" data-i="'+i+'"><b>'+(i+1)+'. '+esc(p.name)+'</b><small><span class="dot '+stCls(p)+'"></span>'+esc(p.mrn)+' <span class="tag">'+TYPES[p.type]+'</span>'+(p.addon?'<span class="tag add">Add-on</span>':'')+(p.enc&&p.enc.virtual?'<span class="tag">Virtual</span>':'')+'</small></button>'});
+  html+='<button class="pt addpt" data-add="1"><b>+ Add patient</b><small>not in the prepared list</small></button>';
+  $('#list').innerHTML=html;
+}
+const chip=(k,v,on,lab)=>'<button class="chip'+(on?' on':'')+'" data-k="'+k+'" data-v="'+esc(v)+'">'+esc(lab??v)+'</button>';
+const seg=(k,opts,val,cls)=>'<span class="seg'+(cls?' '+cls:'')+'">'+opts.map(([v,l])=>'<button class="'+(String(val)===String(v)?'on':'')+'" data-k="'+k+'" data-v="'+esc(v)+'">'+esc(l)+'</button>').join('')+'</span>';
+const OPEN=new Set(),MORE=new Set(),FREE=new Set();let lastPid=null;
+const PRI={sx:['Headache','Dizziness','Nausea/vomiting','Seizures','Weakness','Visual changes'],tox:['Fatigue','Headache','Nausea','Alopecia','Skin reaction','Low blood counts'],
+  disc:['mri','consent','role','needmdc','agree','delivered'],dec:['surg','adjrt','ccrt','srs','wbrt','fu','workup'],ref:['neuro','medonc','med','ophth','ent'],act:['srs','hsrt','wbrt','ctsim','mrsim','mdc'],otv:['cont','hold','weekly','cbc'],img:['stable','response','progression','new']};
+const SHORT={delivered:'Plan delivered',consent:'RT + consent',mri:'MRI discussed',role:'Role of RT',se:'Benefits & side effects',opts:'Options',needmdc:'Need for MDC',sdm:'Shared decision',agree:'Agreed',qa:'Questions answered',family:'Family only'};
+function chips(key,items,isOn,grp){ /* items: [[value,label]] ; grp: PRI key for More */
+  const pri=PRI[grp],open=MORE.has(grp);
+  const shown=items.filter(([v])=>!pri||open||pri.includes(v)||isOn(v)),hidden=items.length-shown.length;
+  return'<div class="row">'+shown.map(([v,l])=>chip(key,v,isOn(v),l)).join('')+(pri&&(hidden||open)?'<button class="more" data-a="more:'+grp+'">'+(open?'Less':'More ('+hidden+')')+'</button>':'')+'</div>'
+}
+function free(f,ph,val){return'<textarea class="t fr" rows="2" data-f="'+f+'" placeholder="'+esc(ph)+'">'+esc(val)+'</textarea>'}
+function sec(id,title,sum,body){const o=OPEN.has(id);
+  return'<section class="sec'+(o?' open':'')+'"><button class="sh" data-sec="'+id+'" aria-expanded="'+o+'"><span class="stt">'+esc(title)+'</span><span class="ss'+(sum?' on':'')+'">'+esc(sum||'Not filled')+'</span><span class="chev" aria-hidden="true"></span></button>'+(o?'<div class="sb">'+body+'</div>':'')+'</section>'}
+const clip=(t,n)=>{t=t.trim().replace(/\s+/g,' ');return t.length>n?t.slice(0,n-1)+'…':t};
+function renderPane(){
+  if(!S.patients.length){$('#pane').innerHTML='<div class="pane"><p>No patients. Add a Word list or a patient.</p></div>';return}
+  const p=S.patients[cur],e=p.enc,sp=splitPrep(p.prep);
+  if(p.id!==lastPid){OPEN.clear();MORE.clear();FREE.clear();lastPid=p.id}
+  const sxSel=Object.keys(e.sx),rtOn=rtNames(e).length>0,otv=p.type==='otv',mdc=p.type==='mdc';
+  const join=a=>a.filter(Boolean).join(' · ');
+  const S_={
+    visit:join([e.virtual&&'Virtual clinic',e.with&&('With '+e.with.toLowerCase()).replace('with alone','Alone'),e.refFrom.trim()&&'Referred by '+clip(e.refFrom,24)]),
+    sx:join([e.well&&'Doing well',...sxSel.map(s=>s+(e.sx[s]?' ('+e.sx[s]+')':'')),e.sxFree.trim()&&clip(e.sxFree,30)]),
+    tox:join([e.well&&'Tolerating well',...Object.keys(e.tox).map(s=>s+(e.tox[s]?' G'+e.tox[s]:'')),e.sxFree.trim()&&clip(e.sxFree,30)]),
+    rt:e.fx?e.fx+(e.fxT?' of '+e.fxT:'')+' fractions':'',
+    status:join([{none:'No steroids',on:'Dexa'+(e.sterDose?' '+e.sterDose:''),taper:'Tapering dexa',off:'Steroids stopped'}[e.ster],e.ecog!==''&&'ECOG '+e.ecog]),
+    exam:join([e.exam==='intact'&&'Neurologically intact',e.examFree.trim()&&clip(e.examFree,34)]),
+    img:e.img||e.imgRes||e.imgFree.trim()?join([(IMG.find(x=>x[0]===e.imgRes)||[,'Discussed'])[1],e.imgDate,e.imgFree.trim()&&clip(e.imgFree,24)]):'',
+    disc:e.disc.map(d=>SHORT[d]).join(', '),
+    plan:join([sp.plan&&e.keepPlan===true&&'Prepared plan',...planLines(e).map(l=>l.replace(/\.$/,''))]),
+    notes:e.extra.trim()?clip(e.extra,50):''
+  };
+  const rtc='<div class="row">'+chip('rtc','1',e.rtc,'RTC in')+'<input class="t n" data-f="rtcN" inputmode="numeric" value="'+esc(e.rtcN)+'">'+
+       '<select class="t" data-f="rtcU">'+['weeks','months'].map(u=>'<option'+(e.rtcU===u?' selected':'')+'>'+u+'</option>').join('')+'</select>'+
+       '<select class="t" data-f="rtcImg">'+[['brain MRI','with brain MRI'],['brain and spine MRI','with brain & spine MRI'],['MRI','with MRI'],['','no imaging']].map(([v,l])=>'<option value="'+esc(v)+'"'+(e.rtcImg===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div>';
+  const doses=['srs','hsrt','wbrt','pci','ebrt'].filter(k=>e.act[k]).map(k=>'<div class="row"><span class="lbl">'+k.toUpperCase()+' dose</span><input class="t" data-dose="'+k+'" list="dl-'+k+'" value="'+esc(e.dose[k]||'')+'" placeholder="optional" style="width:190px"><datalist id="dl-'+k+'">'+DOSE[k].map(d=>'<option value="'+esc(d)+'">').join('')+'</datalist></div>').join('');
+  const actOn=v=>!!e.act[v];
+  const virt=e.virtual;
+  S_.visit=join([virt&&'Virtual clinic',!virt&&e.with&&('With '+e.with.toLowerCase()).replace('with alone','Alone'),e.refFrom.trim()&&'Referred by '+clip(e.refFrom,24),e.visitFree.trim()&&clip(e.visitFree,30)]);
+  S_.status=join([S_.status,e.statusFree.trim()&&clip(e.statusFree,30)]);
+  S_.disc=join([S_.disc,e.discFree.trim()&&clip(e.discFree,30)]);
+  const visitSec=sec('visit','Visit',S_.visit,
+     (virt?'<div class="row"><input class="t" data-f="virtReason" value="'+esc(e.virtReason)+'" placeholder="Reason, e.g. lives in Erbil" style="width:100%"></div>'
+          :'<div class="row"><span class="lbl">Seen with</span>'+WITH.map(w=>chip('with',w,e.with===w)).join('')+'</div>')+
+     (p.type==='ref'?'<div class="row"><span class="lbl">Referred by</span><input class="t" data-f="refFrom" value="'+esc(e.refFrom)+'" placeholder="e.g. Dr. ..."></div>':'')+free('visitFree','Anything else about the visit',e.visitFree));
+  const statusSec=sec('status','Steroids, ECOG',S_.status,'<div class="row"><span class="lbl">Steroids</span>'+seg('ster',[['none','Not on'],['on','On'],['taper','Tapering'],['off','Stopped']],e.ster)+
+     (e.ster==='on'||e.ster==='taper'?'<input class="t" data-f="sterDose" value="'+esc(e.sterDose)+'" placeholder="4 mg BID" style="width:130px">':'')+'</div>'+
+     '<div class="row"><span class="lbl">ECOG</span>'+seg('ecog',[['0','0'],['1','1'],['2','2'],['3','3'],['4','4']],e.ecog)+'</div>'+free('statusFree','Other medications, KPS, weight…',e.statusFree));
+  const examSec=virt?'':sec('exam','Examination',S_.exam,'<div class="row">'+chip('exam','intact',e.exam==='intact','Neurologically intact')+'</div>'+free('examFree','Findings, e.g. right hemiparesis, power 4/5 RUL',e.examFree));
+  const imgBody='<div class="row">'+chip('img','1',e.img,mdc?'Imaging reviewed':'MRI report discussed')+'<input class="t" data-f="imgDate" value="'+esc(e.imgDate)+'" placeholder="MRI date" style="width:150px"></div>'+chips('imgRes',IMG,v=>e.imgRes===v,'img')+free('imgFree',mdc?'Radiology discussion':'Details, e.g. enlarging left occipital lesions',e.imgFree);
+  const notesSec=sec('notes','Free text',S_.notes,'<textarea class="t" data-f="extra" style="min-height:90px" placeholder="Anything specific to this patient, added before the '+(mdc?'decision':'plan')+'">'+esc(e.extra)+'</textarea>');
+  let form;
+  if(mdc){
+    const dsum=join([...DEC.filter(([k])=>e.dec[k]).map(([,l])=>l),e.decFree.trim()&&clip(e.decFree,30)]);
+    form=sec('att','Attendees',ATT.filter(([k])=>e.att[k]).map(([,l])=>l).join(', '),chips('att',ATT,v=>!!e.att[v],null))+
+      sec('case','Case discussion',e.caseFree.trim()?clip(e.caseFree,50):'','<textarea class="t" data-f="caseFree" style="min-height:110px" placeholder="Case presentation and discussion points">'+esc(e.caseFree)+'</textarea>')+
+      sec('img','Radiology',S_.img,imgBody)+
+      sec('path','Pathology',join([e.pathRev&&'Reviewed',e.pathFree.trim()&&clip(e.pathFree,40)]),'<div class="row">'+chip('pathRev','1',e.pathRev,'Pathology reviewed')+'</div>'+free('pathFree','Pathology discussion, molecular markers…',e.pathFree))+
+      sec('dec','Decision',dsum,chips('dec',DEC.map(([k,l])=>[k,l]),v=>!!e.dec[v],'dec')+
+        ['srs','hsrt','wbrt','csi','adjrt','ccrt'].filter(k=>e.dec[k]).map(k=>'<div class="row"><span class="lbl">'+esc((DEC.find(x=>x[0]===k)||[,k])[1])+'</span><input class="t" data-dose="'+k+'" value="'+esc(e.dose[k]||'')+'" placeholder="dose / details" style="width:220px"></div>').join('')+
+        free('decFree','Other decisions, one per line',e.decFree))+notesSec;
+  }else{
+  form=visitSec+
+   (otv?sec('rt','Fractions',S_.rt,'<div class="row">received <input class="t n" data-f="fx" inputmode="numeric" value="'+esc(e.fx)+'"> of <input class="t n" data-f="fxT" inputmode="numeric" value="'+esc(e.fxT)+'">'+(p.fx?'<span class="note-s">read from your prep, check it</span>':'')+'</div>')
+       +sec('tox','Toxicity',S_.tox,'<div class="row">'+chip('well','1',e.well,'Tolerating well, no significant toxicity')+'</div>'+chips('tox',TOX.map(x=>[x,x]),v=>v in e.tox,'tox')+
+         (Object.keys(e.tox).length?'<div class="sxl">'+Object.keys(e.tox).map(s=>'<div><span>'+esc(s)+'</span>'+seg('gr:'+s,[['','—'],['1','G1'],['2','G2'],['3','G3']],e.tox[s],'small')+'</div>').join('')+'</div>':'')+free('sxFree','Other complaints, details',e.sxFree))
+    :sec('sx','Symptoms',S_.sx,'<div class="row">'+chip('well','1',e.well,'No active complaints, doing well')+'</div>'+chips('sx',SX.map(x=>[x,x]),v=>v in e.sx,'sx')+
+         (sxSel.length?'<div class="sxl">'+sxSel.map(s=>'<div><span>'+esc(s)+'</span>'+seg('tr:'+s,TR,e.sx[s],'small')+'</div>').join('')+'</div>':'')+free('sxFree','Other complaints, e.g. apart from back pain…',e.sxFree)))+
+   statusSec+examSec+
+   (otv?'':sec('img','Imaging',S_.img,imgBody))+
+   sec('disc','Discussion',S_.disc,chips('disc',DISC.filter(([v])=>!otv||v==='qa'||v==='agree'||v==='delivered'),v=>e.disc.includes(v),otv?null:'disc')+free('discFree','Other discussion, e.g. discussed with her medical oncologist',e.discFree))+
+   sec('plan',mdc?'Plan':'Plan *',S_.plan||'',
+     (sp.plan?'<div class="row">'+chip('keep','1',e.keepPlan===true,'Use prepared plan')+'</div><div class="prepplan">'+esc(sp.plan)+'</div>':'')+
+     rtc+(otv?chips('act',OTVACT.concat(ACT),actOn,'otv'):chips('act',ACT,actOn,'act'))+doses+
+     '<div class="sublbl">Refer to</div>'+chips('act',REF.map(r=>[r[0],r[1]]),actOn,'ref')+
+     '<div class="row"><input class="t" data-f="refOther" value="'+esc(e.refOther||'')+'" placeholder="Other clinic" style="width:220px"></div>'+
+     (rtOn&&!otv&&!e.disc.includes('consent')?'<div class="hint">Planned for RT. Add “role of '+esc(list(rtNames(e)))+' discussed… written consent signed”? <button class="btn sm" data-a="consent">Add</button></div>':'')+
+     free('planFree','Other plan items, one per line',e.planFree))+notesSec;
+  }
+  $('#pane').innerHTML='<div class="pane">'+
+  '<div class="phd"><div class="who"><h2>'+esc(p.name)+'</h2><div class="mrn">MRN '+esc(p.mrn||'—')+' · '+seg('type',[['fu','Follow-up'],['new','New'],['ref','Referred'],['otv','On RT'],['mdc','MDC']],p.type,'mini')+' <span class="'+(!p.sex?'sexq':'')+'">'+seg('sex',[['M','He'],['F','She']],p.sex,'mini')+'</span>'+(!p.sex?'<span class="req">choose He/She</span>':'')+'</div></div>'+
+    '<div class="row" style="margin:0;gap:8px">'+(mdc?'':seg('virt',[['0','In clinic'],['1','Virtual']],e.virtual?'1':'0'))+seg('status',[['','Unseen'],['seen','Seen'],['noshow','No-show']],p.status,'st')+'</div>'+
+    (p.flags.length?'<div class="flags">'+p.flags.map(f=>'<span class="flagc">'+esc(f)+'</span>').join('')+'</div>':'')+'</div>'+
+  '<div class="cols"><div>'+
+   '<div class="quick">'+(mdc?'':'<button class="btn sm" data-a="stable">'+(otv?'Tolerating well, continue RT':'Stable follow-up')+'</button>')+'<button class="btn sm ghost" data-a="openall">'+(OPEN.size?'Close all':'Open all')+'</button><span class="sp"></span><button class="btn sm ghost" data-a="reset">Reset</button>'+(p.addon?'<button class="btn sm ghost" data-a="remove">Remove patient</button>':'')+'</div>'+
+   '<div class="secs">'+form+'</div>'+
+  '</div>'+
+  '<div class="note"><div class="box">'+
+   (p.addon?'<div class="plab"><span>Background (your own note for this add-on patient)</span></div><textarea class="prepedit" id="prepedit" placeholder="Optional: diagnosis, history, imaging">'+esc(p.prep)+'</textarea>'
+     :'<div class="plab"><span>'+(mdc?'Case summary':'Prepared note')+'</span><button class="btn sm ghost" data-a="prep">'+(prepOpen?'Collapse':'Expand')+'</button></div><div class="prep'+(prepOpen?'':' closed')+'">'+esc(sp.body.replace(/^\s+/,''))+'</div>')+
+   '<div class="plab"><span>'+(mdc?'MDC discussion, then decision':'Today’s visit, then plan')+'</span>'+(p.override!=null?'<span class="edited">Edited by hand, form paused. <button class="btn sm" data-a="regen">Rebuild from form</button></span>':'<span>editable</span>')+'</div>'+
+   '<textarea id="vtext" aria-label="Visit note">'+esc(visitText(p))+'</textarea></div>'+
+   (missing(p).length?'<div class="reqbar">Required before copying: '+missing(p).join(' and ')+'</div>':'')+'<div class="bar"><button class="btn pri" data-a="copyfull"'+(missing(p).length?' aria-disabled="true" style="opacity:.45"':'')+'>Copy full note</button><button class="btn" data-a="copyvisit">Copy visit + plan</button><span class="sp"></span>'+
+   (p.status!=='seen'?'<button class="btn" data-a="seen">Mark seen</button>':'')+(cur<S.patients.length-1?'<button class="btn ghost" data-a="next">Next →</button>':'')+'</div></div>'+
+  '</div></div>';
+  autosize($('#vtext'));
+}
+let sumAll=false;
+function planOf(p){return splitVisit(visitText(p)).plan.toLowerCase()}
+const CATS=[
+  ['ct','CT simulation',t=>/\bct\b[^.\n]*sim|ct and mr sim/.test(t)],
+  ['mr','MR simulation',t=>/\bmri?\b[^.\n]*sim|ct and mr sim/.test(t)],
+  ['mdc','MDC discussion',t=>/\bmdc\b/.test(t)],
+  ['srs','SRS',t=>/\bsrs\b/.test(t)],
+  ['hsrt','HSRT / FSRT',t=>/\b(hsrt|fsrt)\b/.test(t)],
+  ['wbrt','WBRT',t=>/\b(wbrt|whole brain)\b/.test(t)],
+  ['pci','PCI',t=>/\bpci\b/.test(t)],
+  ['hold','RT on hold',t=>/\bhold (rt|radiotherapy)\b/.test(t)],
+  ['ccrt','Chemoradiotherapy',t=>/chemoradiotherapy|\bccrt\b/.test(t)],
+  ['surg','Surgery / biopsy',t=>/^(surgery|biopsy)\.?$/m.test(t)],
+  ['surv','Surveillance MRI',t=>/active surveillance/.test(t)]];
+function refsOf(t){const out=[];for(const m of t.matchAll(/refer(?:red)?(?: back)? to ([^.\n]+)/gi))m[1].replace(/\b(clinics?|the)\b/gi,'').split(/,| and /).map(x=>x.trim()).filter(Boolean).forEach(x=>out.push(x));return out}
+function renderSummary(){
+  const ps=S.patients.map((p,i)=>({p,i})).filter(({p})=>sumAll?p.status!=='noshow':p.status==='seen');
+  const li=a=>'<ul>'+a.map(({p,i})=>'<li><button data-go="'+i+'"><span>'+esc(p.name)+'</span><small>'+esc(p.mrn)+'</small></button></li>').join('')+'</ul>';
+  const card=(label,a,key)=>'<div class="sc'+(a.length?'':' zero')+'"><div class="top2"><span class="n">'+a.length+'</span><span class="l">'+esc(label)+'</span>'+(a.length?'<button class="btn sm ghost" data-copy="'+esc(key)+'">Copy</button>':'')+'</div>'+(a.length?li(a):'')+'</div>';
+  const groups={};CATS.forEach(([k])=>groups[k]=[]);const refs={};
+  ps.forEach(x=>{const raw=splitVisit(visitText(x.p)).plan.replace(/^\s*(plan|mdc decision)\s*:/i,''),t=raw.toLowerCase();CATS.forEach(([k,,f])=>{if(f(t))groups[k].push(x)});refsOf(raw).forEach(r=>{const k=r.toLowerCase();(refs[k]=refs[k]||{label:r,a:[]}).a.push(x)})});
+  const unseen=S.patients.map((p,i)=>({p,i})).filter(({p})=>!p.status),nos=S.patients.map((p,i)=>({p,i})).filter(({p})=>p.status==='noshow');
+  renderSummary.lists={};CATS.forEach(([k,l])=>renderSummary.lists[k]=[l,groups[k]]);Object.entries(refs).forEach(([k,v])=>renderSummary.lists['ref:'+k]=['Referral to '+v.label,v.a]);
+  const virt=S.patients.map((p,i)=>({p,i})).filter(({p})=>p.enc&&p.enc.virtual);renderSummary.lists.virtual=['Virtual clinic',virt];renderSummary.lists.unseen=['Not seen yet',unseen];renderSummary.lists.noshow=['No-show',nos];
+  const main=CATS.filter(([k])=>groups[k].length||['ct','mr','mdc'].includes(k));
+  $('#summary').innerHTML='<div class="rhd"><p>Counted from each patient’s final plan, including your prepared plan when kept and anything typed in the note. Tap a name to open it.</p>'+
+    seg('sumAll',[['0','Seen patients ('+S.patients.filter(p=>p.status==='seen').length+')'],['1','All patients']],sumAll?'1':'0')+'</div>'+
+    '<div class="sg">'+main.map(([k,l])=>card(l,groups[k],k)).join('')+'</div>'+
+    '<div class="sh2">Referrals</div><div class="sg">'+(Object.keys(refs).length?Object.entries(refs).sort((a,b)=>b[1].a.length-a[1].a.length).map(([k,v])=>card(cap(v.label),v.a,'ref:'+k)).join(''):'<p style="color:var(--mute);margin:0">No referrals in the plans yet.</p>')+'</div>'+
+    '<div class="sh2">Clinic progress</div><div class="sg">'+card('Virtual clinic',virt,'virtual')+card('Not seen yet',unseen,'unseen')+card('No-show',nos,'noshow')+'</div>';
+}
+$('#summary').addEventListener('click',ev=>{
+  const g=ev.target.closest('[data-go]');if(g){cur=+g.dataset.go;mode='clinic';boot();window.scrollTo(0,0);return}
+  const c=ev.target.closest('[data-copy]');if(c){const [l,a]=renderSummary.lists[c.dataset.copy]||['',[]];copy(l+' ('+a.length+'):\n'+a.map(({p})=>p.name+' – '+p.mrn).join('\n'));return}
+  const k=ev.target.closest('[data-k="sumAll"]');if(k){sumAll=k.dataset.v==='1';renderSummary()}
+});
+function renderReview(){
+  const q=(renderReview.q||'').toLowerCase();
+  const ps=S.patients.map((p,i)=>({p,i})).filter(({p})=>!q||(p.name+' '+p.mrn+' '+p.prep).toLowerCase().includes(q));
+  $('#review').innerHTML='<div class="rhd"><input class="t" id="rq" placeholder="Search name, MRN or text" value="'+esc(renderReview.q||'')+'"><span style="font-size:14px;color:var(--mute)">'+ps.length+' of '+S.patients.length+'</span></div>'+
+    ps.map(({p,i})=>'<article class="rc"><div class="h"><span class="dot '+stCls(p)+'"></span><b>'+(i+1)+'. '+esc(p.name)+'</b><span class="m">MRN '+esc(p.mrn||'—')+'</span><span class="tag">'+TYPES[p.type]+'</span>'+p.flags.map(f=>'<span class="flagc">'+esc(f)+'</span>').join('')+'<span class="sp"></span><button class="btn sm" data-go="'+i+'">Open visit form</button></div><pre>'+esc((p.prep||'').replace(/\s+$/,'')||'(no prepared note)')+'</pre>'+(touched(p)?'<pre style="border-top:1px dashed var(--line)">'+esc(visitText(p))+'</pre>':'')+'</article>').join('');
+}
+function autosize(t){if(!t)return;t.style.height='auto';t.style.height=Math.max(260,t.scrollHeight+4)+'px'}
+function refreshNote(){const p=S.patients[cur];const t=$('#vtext');if(t&&p.override==null){t.value=visitNote(p);autosize(t)}renderList();save()}
+function rerender(){save();renderProg();renderList();const y=window.scrollY;renderPane();window.scrollTo(0,y)}
+
+async function copy(text){
+  try{await navigator.clipboard.writeText(text);toast('Copied');return}catch(e){}
+  const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+  let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();toast(ok?'Copied':'Copy blocked here. Select the text and copy it.')
+}
+
+/* ---------- events ---------- */
+$('#pane').addEventListener('click',async ev=>{
+  const b=ev.target.closest('button');if(!b)return;const p=S.patients[cur],e=p.enc;
+  const k=b.dataset.k,v=b.dataset.v,a=b.dataset.a;
+  const sc=b.dataset.sec;
+  if(sc){OPEN.has(sc)?OPEN.delete(sc):OPEN.add(sc);const y=window.scrollY;renderPane();window.scrollTo(0,y);return}
+  if(a&&a.startsWith('more:')){const g=a.slice(5);MORE.has(g)?MORE.delete(g):MORE.add(g);const y=window.scrollY;renderPane();window.scrollTo(0,y);return}
+  if(a&&a.startsWith('free:')){FREE.add(a.slice(5));const y=window.scrollY;renderPane();window.scrollTo(0,y);const t=document.querySelector('[data-f="'+a.slice(5)+'"]');if(t)t.focus();return}
+  if(a==='openall'){if(OPEN.size)OPEN.clear();else['rt','tox','sx','visit','status','exam','img','disc','plan','notes','att','case','path','dec'].forEach(x=>OPEN.add(x));const y=window.scrollY;renderPane();window.scrollTo(0,y);return}
+  if(a){
+    const miss=missing(p);
+    if((a==='copyfull'||a==='copyvisit'||a==='seen')&&miss.length){toast('Choose first: '+miss.join(' and '));return}
+    if(a==='copyfull'){copy(fullNote(p));return}
+    if(a==='copyvisit'){copy(vhead(p)+visitText(p));return}
+    if(a==='seen'){p.status='seen';rerender();toast('Marked seen');return}
+    if(a==='next'){cur++;renderList();renderPane();window.scrollTo(0,0);return}
+    if(a==='prep'){prepOpen=!prepOpen;renderPane();return}
+    if(a==='regen'){p.override=null}
+    if(a==='consent'){if(!e.disc.includes('consent'))e.disc.push('consent')}
+    if(a==='stable'&&p.type==='otv'){e.well=true;e.act.cont=true}
+    else if(a==='stable'){e.well=true;if(!e.virtual)e.exam='intact';e.img=true;e.imgRes='stable';if(!e.disc.includes('agree'))e.disc.push('agree')}
+    if(a==='reset'){if(!await ask('Clear the form for '+p.name+'? The prepared note is not affected.','Clear form'))return;p.enc=blankEnc(p);p.override=null}
+    if(a==='remove'){if(!await ask('Remove '+p.name+' from this clinic?','Remove'))return;S.patients.splice(cur,1);if(cur>=S.patients.length)cur=Math.max(0,S.patients.length-1);save();boot();return}
+    rerender();return
+  }
+  if(!k)return;
+  if(k==='status'){if(v==='seen'&&missing(p).length){toast('Choose first: '+missing(p).join(' and '));return}p.status=v}
+  else if(k==='type'){p.type=v}
+  else if(k==='sex'){p.sex=v}
+  else if(k==='with'){e.with=e.with===v?'':v}
+  else if(k==='well'){e.well=!e.well}
+  else if(k==='virt'){if((v==='1')!==!!e.virtual){e.virtual=v==='1';if(e.virtual){if(!e.img&&!e.disc.includes('mri'))e.disc.push('mri');if(!e.disc.includes('delivered'))e.disc.push('delivered')}else{e.disc=e.disc.filter(x=>x!=='delivered')}}}
+  else if(k==='virtual'){e.virtual=!e.virtual;if(e.virtual){if(!e.img&&!e.disc.includes('mri'))e.disc.push('mri');if(!e.disc.includes('delivered'))e.disc.push('delivered')}}
+  else if(k==='att'){e.att[v]=!e.att[v];if(!e.att[v])delete e.att[v]}
+  else if(k==='dec'){e.dec[v]=!e.dec[v];if(!e.dec[v])delete e.dec[v]}
+  else if(k==='pathRev'){e.pathRev=!e.pathRev}
+  else if(k==='sx'){if(v in e.sx)delete e.sx[v];else e.sx[v]=''}
+  else if(k==='tox'){if(v in e.tox)delete e.tox[v];else e.tox[v]=''}
+  else if(k.startsWith('gr:')){e.tox[k.slice(3)]=v}
+  else if(k.startsWith('tr:')){e.sx[k.slice(3)]=v}
+  else if(k==='ster'){e.ster=e.ster===v?'':v}
+  else if(k==='ecog'){e.ecog=e.ecog===v?'':v}
+  else if(k==='exam'){e.exam=e.exam===v?'':v}
+  else if(k==='img'){e.img=!e.img}
+  else if(k==='imgRes'){e.imgRes=e.imgRes===v?'':v;if(e.imgRes)e.img=true}
+  else if(k==='disc'){const i=e.disc.indexOf(v);i<0?e.disc.push(v):e.disc.splice(i,1)}
+  else if(k==='rtc'){e.rtc=!e.rtc}
+  else if(k==='keep'){e.keepPlan=e.keepPlan!==true}
+  else if(k==='act'){e.act[v]=!e.act[v];if(!e.act[v])delete e.act[v]}
+  rerender()
+});
+$('#pane').addEventListener('input',ev=>{
+  const t=ev.target,p=S.patients[cur];
+  if(t.id==='vtext'){p.override=t.value;autosize(t);save();renderList();
+    const lab=t.previousElementSibling;if(lab&&!lab.querySelector('.edited')){lab.lastElementChild.outerHTML='<span class="edited">Edited by hand. Form changes are paused. <button class="btn sm" data-a="regen">Rebuild from form</button></span>'}return}
+  if(t.id==='prepedit'){p.prep=t.value;save();return}
+  if(t.dataset.f){p.enc[t.dataset.f]=t.value;refreshNote()}
+  else if(t.dataset.dose){p.enc.dose[t.dataset.dose]=t.value;refreshNote()}
+});
+$('#pane').addEventListener('change',ev=>{const t=ev.target;if(t.tagName==='SELECT'&&t.dataset.f){S.patients[cur].enc[t.dataset.f]=t.value;refreshNote()}});
+$('#list').addEventListener('click',ev=>{if(ev.target.closest('[data-add]')){$('#addPtBtn').click();return}const f=ev.target.closest('[data-f]');if(f){filt=f.dataset.f;renderList();return}
+  const b=ev.target.closest('.pt');if(!b)return;cur=+b.dataset.i;renderList();renderPane();window.scrollTo(0,0)});
+$('#modeSeg').addEventListener('click',ev=>{const b=ev.target.closest('[data-m]');if(!b||!S)return;mode=b.dataset.m;boot();window.scrollTo(0,0)});
+$('#review').addEventListener('click',ev=>{const b=ev.target.closest('[data-go]');if(!b)return;cur=+b.dataset.go;mode='clinic';boot();window.scrollTo(0,0)});
+$('#review').addEventListener('input',ev=>{if(ev.target.id!=='rq')return;renderReview.q=ev.target.value;const pos=ev.target.selectionStart;renderReview();const n=$('#rq');n.focus();n.setSelectionRange(pos,pos)});
+$('#vdate').addEventListener('change',ev=>{if(!S)return;S.date=ev.target.value||todayISO();S.dateSet=!!ev.target.value;save()});
+$('#file').addEventListener('change',async ev=>{const f=Array.from(ev.target.files);ev.target.value='';if(f.length)await openFiles(f)});
+async function openFiles(fs){
+  fs=Array.from(fs);
+  const js=fs.filter(f=>/\.json$/i.test(f.name)),dx=fs.filter(f=>/\.docx$/i.test(f.name));
+  if(!js.length&&!dx.length){toast('Choose .docx Word files or a .json backup');return}
+  for(const f of js){try{const d=migrate(JSON.parse(await f.text()));if(!d)throw 0;
+      const ex=await DB.get('clinic:'+d.id);if(ex&&!await ask('Replace your entries for \u201c'+d.title+'\u201d on this computer with this backup?','Replace'))continue;
+      flush();await DB.set('clinic:'+d.id,d);S=d;cur=0;mode='clinic';boot();toast('Backup opened')}catch(e){toast(f.name+' could not be read')}}
+  if(!dx.length)return;
+  const bufs=[];for(const f of dx)bufs.push({name:f.name,buf:await f.arrayBuffer()});
+  const inC=S&&mode!=='home';
+  const kind=await dialog('<h4>'+(dx.length>1?dx.length+' Word files':esc(dx[0].name))+'</h4><p>'+(inC?'Add to \u201c'+esc(S.title)+'\u201d, or start a new clinic. ':'')+'What kind of list is this?</p><div class="acts" style="flex-direction:column;align-items:stretch">'+
+    (inC?'<button class="btn pri" data-r="add">Add to this clinic</button>':'')+'<button class="btn'+(inC?'':' pri')+'" data-r="neuro">New neuro clinic</button><button class="btn" data-r="floor">New floor clinic (on treatment)</button><button class="btn" data-r="mdc">New MDC list</button><button class="btn ghost" data-r="x">Cancel</button></div>');
+  if(!kind)return;
+  if(kind==='add'){const r=await addDocs(bufs,S.kind);save();boot();toast(r.added+' patients added'+(r.skipped?', '+r.skipped+' already in the list skipped':''));return}
+  flush();
+  S=newClinic({title:dx.map(f=>f.name.replace(/\.docx$/i,'').replace(/_/g,' ')).join(' + '),kind});
+  const r=await addDocs(bufs,kind);if(!r.added){toast('No patients found');S=null;boot();return}
+  cur=0;mode='clinic';save();flush();boot();window.scrollTo(0,0)
+}
+$('#home').addEventListener('dragover',e=>{const d=e.target.closest('.drop');if(d){e.preventDefault();d.classList.add('over')}});
+$('#home').addEventListener('dragleave',e=>{const d=e.target.closest('.drop');if(d)d.classList.remove('over')});
+$('#home').addEventListener('drop',e=>{const d=e.target.closest('.drop');if(!d)return;e.preventDefault();d.classList.remove('over');if(e.dataTransfer.files.length)openFiles(e.dataTransfer.files)});
+$('#home').addEventListener('click',async e=>{const o=e.target.closest('[data-open]');if(o){openClinic(o.dataset.open);return}
+  const d=e.target.closest('[data-del]');if(!d)return;const lib=d.dataset.lib==='1';
+  if(!await ask(lib?'Reset this clinic? All visit entries for it on this computer are cleared. Your prepared notes stay.':'Delete this clinic and all its entries from this computer? Save a backup first if you may need it.',lib?'Reset':'Delete'))return;
+  await DB.del('clinic:'+d.dataset.del);renderHome()});
+function closeMenu(){$('#menu').classList.add('hide');$('#menuBtn').setAttribute('aria-expanded','false')}
+$('#menuBtn').addEventListener('click',ev=>{ev.stopPropagation();const h=$('#menu').classList.toggle('hide');$('#menuBtn').setAttribute('aria-expanded',String(!h))});
+document.addEventListener('click',ev=>{if(!ev.target.closest('#menuW'))closeMenu()});
+$('#menu').addEventListener('click',ev=>{if(ev.target.closest('.mi'))setTimeout(closeMenu,0)});
+$('#homeBtn').addEventListener('click',()=>{flush();mode='home';S=null;boot();window.scrollTo(0,0)});
+$('#addPtBtn').addEventListener('click',async()=>{
+  let vals=null;
+  const r=await dialog('<h4>Add patient</h4><label for="nName">Name</label><input class="t" id="nName" autocomplete="off"><label for="nMrn">MRN</label><input class="t" id="nMrn" inputmode="numeric" autocomplete="off">'+
+    '<label>Type</label><span class="seg" id="nType">'+[['new','New'],['fu','Follow-up'],['ref','Referred'],['otv','On RT'],['mdc','MDC']].map(([t,l])=>'<button data-t="'+t+'" class="'+(t===({floor:'otv',mdc:'mdc'}[S.kind]||'new')?'on':'')+'">'+l+'</button>').join('')+'</span> <span class="seg" id="nVirt"><button data-v2="0" class="on">In clinic</button><button data-v2="1">Virtual</button></span> <span class="seg sexq" id="nSex"><button data-s="M">He</button><button data-s="F">She</button></span>'+
+    '<label for="nPrep">Background (optional)</label><textarea class="t" id="nPrep" rows="4" placeholder="Diagnosis, history, imaging"></textarea>'+
+    '<div class="acts"><button class="btn" data-r="x">Cancel</button><button class="btn pri" data-r="ok">Add patient</button></div>',
+    r=>{vals={virt:$('#nVirt .on').dataset.v2==='1',name:$('#nName').value.trim(),mrn:$('#nMrn').value.trim(),type:$('#nType .on').dataset.t,sex:($('#nSex .on')||{dataset:{}}).dataset.s||'',prep:$('#nPrep').value};return r});
+  if(r!=='ok'||!vals)return;
+  if(!vals.name&&!vals.mrn){toast('Enter a name or MRN');return}
+  if(!vals.sex&&vals.type!=='mdc'){toast('Choose He or She, then add again');return}
+  const p={id:uid(),src:null,addon:true,mrn:vals.mrn,name:vals.name||'Add-on patient',flags:[],prep:vals.prep,sex:vals.sex,type:vals.type,mriDate:lastMri(vals.prep),status:'',override:null};
+  p.fx=findFx(vals.prep);p.enc=blankEnc(p);if(vals.virt){p.enc.virtual=true;p.enc.disc=['mri','delivered']}S.patients.push(p);cur=S.patients.length-1;mode='clinic';save();boot();window.scrollTo(0,0)
+});
+$('#mbody').addEventListener('click',ev=>{const b=ev.target.closest('[data-t],[data-s],[data-v2]');if(!b)return;b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))});
+
+/* ---------- Word export ---------- */
+function makePara(doc,text,rpr,bold){const P=doc.createElementNS(W,'w:p');if(!text)return P;const R=doc.createElementNS(W,'w:r');
+  if(rpr){const c=rpr.cloneNode(true);if(bold&&!c.getElementsByTagNameNS(W,'b').length)c.insertBefore(doc.createElementNS(W,'w:b'),c.firstChild);R.appendChild(c)}
+  else if(bold){const c=doc.createElementNS(W,'w:rPr');c.appendChild(doc.createElementNS(W,'w:b'));R.appendChild(c)}
+  const T=doc.createElementNS(W,'w:t');T.setAttribute('xml:space','preserve');T.textContent=text;R.appendChild(T);P.appendChild(R);return P}
+function addVisit(doc,tc,p){
+  if(!touched(p))return;
+  if(p.enc.virtual){const f=cellParas(tc)[0],rp=tc.getElementsByTagNameNS(W,'rPr')[0];const h=makePara(doc,'VIRTUAL CLINIC',rp,true);if(f)f.parentNode.insertBefore(h,f);else tc.appendChild(h);if(f)f.parentNode.insertBefore(makePara(doc,'',rp),f)}
+  const paras=cellParas(tc);let anchor=null;for(const q of paras)if(paraText(q).trim())anchor=q;
+  const rpr=tc.getElementsByTagNameNS(W,'rPr')[0];
+  const fin=splitVisit(visitText(p).trim());
+  const prepLines=new Set(splitPrep(p.prep).plan.split('\n').map(x=>x.trim()).filter(Boolean));
+  let planP=null;for(const q of paras)if(/^\s*plan\s*:/i.test(paraText(q)))planP=q;
+  const put=(lines,before,after)=>{for(const l of lines){const n=makePara(doc,l,rpr);if(before)before.parentNode.insertBefore(n,before);else if(after){after.parentNode.insertBefore(n,after.nextSibling);after=n}else tc.appendChild(n)}return after};
+  const vis=fin.visit?fin.visit.split('\n'):[],finPlan=fin.plan?fin.plan.split('\n'):[];
+  if(planP&&p.type!=='mdc'&&p.enc.keepPlan===true){
+    if(vis.length)put(vis.concat(['']),planP,null);
+    const extra=finPlan.filter(l=>l.trim()&&!/^\s*plan\s*:\s*$/i.test(l)&&!prepLines.has(l.trim()));
+    if(extra.length)put(extra,null,anchor);
+  }else put([''].concat(vis,finPlan.length?['']:[],finPlan),null,anchor);
+}
+function addonRow(doc,template,p){
+  const tr=template.cloneNode(true),tcs=kids(tr,'tc');
+  const fill=(tc,lines)=>{const rpr=tc.getElementsByTagNameNS(W,'rPr')[0];const keep=rpr?rpr.cloneNode(true):null;
+    Array.from(tc.childNodes).forEach(n=>{if(!(n.nodeType===1&&n.localName==='tcPr'))tc.removeChild(n)});
+    (lines.length?lines:['']).forEach(l=>tc.appendChild(makePara(doc,l,keep)))};
+  fill(tcs[0],[p.mrn,'','',p.name,'','Added in clinic']);
+  tcs.slice(1,-1).forEach(tc=>fill(tc,[]));
+  fill(tcs[tcs.length-1],touched(p)?fullNote(p).split('\n'):(p.prep||'').replace(/\s+$/,'').split('\n'));
+  return tr
+}
+async function buildDocx(which){
+  const pick=S.patients.filter(p=>which==='all'||p.status==='seen');
+  if(!pick.length)throw{code:'none'};
+  const parsed=[];
+  for(const d of S.docs){const zip=await JSZip.loadAsync(unb64(d.doc));const doc=new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'),'application/xml');parsed.push({zip,doc,rows:patientRows(doc)})}
+  const base=parsed[0];if(!base)throw{code:'nodoc'};
+  const tbl=base.rows[0].tbl,template=base.rows[0].tr;
+  const out=[];
+  for(const p of pick){
+    if(p.addon){out.push(addonRow(base.doc,template,p));continue}
+    const src=parsed[p.src.d],row=src&&src.rows[p.src.r];if(!row)continue;
+    addVisit(src.doc,row.tc,p);
+    out.push(src===base?row.tr:base.doc.importNode(row.tr,true));
+  }
+  const tpl=template.cloneNode(true);
+  for(const r of base.rows)r.tr.parentNode.removeChild(r.tr);
+  for(const tr of out)tbl.appendChild(tr);
+  for(const r of base.rows){const t=r.tbl;if(t!==tbl&&t.parentNode&&!kids(t,'tr').length)t.parentNode.removeChild(t)}
+  if(!kids(tbl,'tr').length)tbl.appendChild(tpl);
+  let xml=new XMLSerializer().serializeToString(base.doc);
+  if(!/^<\?xml/.test(xml))xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+xml;
+  base.zip.file('word/document.xml',xml);
+  return base.zip.generateAsync({type:'blob',compression:'DEFLATE'})
+}
+window.__buildDocx=buildDocx;
+$('#dlBtn').addEventListener('click',async()=>{
+  const seen=S.patients.filter(p=>p.status==='seen').length;
+  const c=await dialog('<h4>Download Word</h4><p>One Word file in your original layout, with each visit added under the prepared text and before the plan. Your prepared text is not changed.</p>'+
+    '<div class="acts" style="justify-content:stretch;flex-direction:column"><button class="btn pri" data-r="seen"'+(seen?'':' disabled')+'>Seen patients only ('+seen+')</button><button class="btn" data-r="all">All patients, seen and unseen ('+S.patients.length+')</button><button class="btn ghost" data-r="x">Cancel</button></div>');
+  if(!c)return;
+  try{const blob=await buildDocx(c);
+    const base=S.title.replace(/[^\w .-]+/g,' ').trim()+' '+fmtDate(S.date).replace(/\//g,'-')+(c==='seen'?' seen':' all')+' with notes.docx';
+    await dl.save({filename:base,data:blob});toast('Saved')}
+  catch(e){toast(e&&e.code==='none'?'No patients marked seen yet':e&&e.code==='declined'?'Download cancelled':'Download not available here')}
+});
+$('#bkBtn').addEventListener('click',async()=>{
+  flush();try{await dl.save({filename:S.title.replace(/[^\w .-]+/g,' ').trim()+' backup '+fmtDate(S.date).replace(/\//g,'-')+'.json',data:JSON.stringify(S)});toast('Backup saved')}
+  catch(e){toast(e&&e.code==='declined'?'Backup cancelled':'Saving not available here')}
+});
+
+async function storageOK(){try{await DB.set('__t',1);if(await DB.get('__t')!==1)return false;
+  const db=await new Promise((res,rej)=>{const r=indexedDB.open('clinicNoteBuilder',1);r.onsuccess=()=>res(r.result);r.onerror=rej});db.close();return true}catch(e){return false}}
+(async()=>{
+  if(!await storageOK())$('#nosave').classList.remove('hide');
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+  const old=load();
+  if(old&&!(await DB.get('legacyDone'))){const d=migrate(old);if(d){d.id='legacy';await DB.set('clinic:legacy',d)}await DB.set('legacyDone',1)}
+  boot();
+})();
+dl={save({filename,data}){
+  const type=/\.json$/i.test(filename)?'application/json':'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const blob=data instanceof Blob?data:new Blob([data],{type});const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const go=()=>{try{const f=new File([blob],filename,{type});if(ios&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return}}catch(e){}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
+  return dialog('<h4>File ready</h4><p>'+esc(filename)+'</p><p class="note-s">'+(ios?'Tap Save, then \u201cSave to Files\u201d.':'Tap Save to download it.')+'</p><div class="acts"><button class="btn" data-r="x">Cancel</button><button class="btn pri" data-r="go">Save</button></div>',r=>{if(r==='go')go();return r})
+    .then(r=>{if(!r)throw{code:'declined'};return{status:'saved'}})}};
+boot();
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});let reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloaded)return;reloaded=true;flush();toast('App updated')})}
+}
+</script>
+</body>
+</html>
