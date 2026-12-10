@@ -82,6 +82,19 @@ button{cursor:pointer}
 .when{font-size:12px;font-weight:700;color:var(--acc);background:var(--accbg);border-radius:20px;padding:2px 8px;margin-left:6px;vertical-align:2px}
 .minibar{width:90px;height:7px;border-radius:7px;background:var(--line);overflow:hidden;display:inline-block;vertical-align:middle;margin-left:6px}
 .minibar i{display:block;height:100%;background:var(--ok)}
+.calw{border:1px solid var(--line);border-radius:14px;padding:10px 12px 12px;margin-bottom:6px}
+.calh{display:flex;align-items:center;gap:6px;margin-bottom:6px}.calh b{font-size:18px}.calh .sp{flex:1}
+.cg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cg .wd{font-size:12px;color:var(--mute);text-align:center;padding:2px 0}
+.cd{border:1px solid transparent;background:none;border-radius:10px;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:6px 2px;gap:4px}
+.cd b{font-size:15px;font-weight:500}.cd.has b{font-weight:700}
+.cd:hover{background:var(--panel)}.cd.tod b{color:var(--acc)}.cd.tod{border-color:var(--line)}
+.cd.sel{background:var(--accbg);border-color:var(--acc)}
+.cd i{display:flex;gap:3px}.cd em,.legend em,.kd{width:7px;height:7px;border-radius:50%;display:inline-block}
+.kd{margin-right:8px;vertical-align:2px;width:9px;height:9px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mute);margin-top:8px}.legend span{display:flex;align-items:center;gap:5px}
+.dayh{font-size:17px!important;color:var(--ink)!important;margin-top:18px!important}
+.up{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;margin-bottom:6px;font-size:14px}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;background:var(--panel);margin-top:8px}
 .drop.over{border-color:var(--acc);background:var(--accbg)}
 .drop p{color:var(--mute);margin:0 0 12px;font-size:15px}
@@ -513,6 +526,9 @@ function boot(){
   if(mode==='clinic'){renderList();renderPane()}else if(mode==='review')renderReview();else renderSummary()
 }
 function dayDiff(iso){const t=new Date(todayISO()+'T00:00'),d=new Date(iso+'T00:00');return Math.round((d-t)/864e5)}
+let calSel=null,calMon=null;
+const KC={neuro:'var(--acc)',floor:'#c77d0a',mdc:'#7b4fc4'};
+function isoOf(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 async function renderHome(){
   await pending;
   const keys=(await DB.keys()).filter(k=>String(k).startsWith('clinic:'));
@@ -521,14 +537,24 @@ async function renderHome(){
   const items=LIB.map(L=>({id:'lib-'+L.id,title:L.title,date:L.date,kind:L.kind,n:L.n,st:byId['lib-'+L.id],lib:true}));
   const shown=new Set(items.map(i=>i.id));
   mine.filter(d=>!shown.has(d.id)).forEach(d=>items.push({id:d.id,title:d.title,date:d.date,kind:d.kind,n:d.patients.length,st:d,lib:!!d.lib}));
-  items.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-  const up=items.filter(i=>i.date&&dayDiff(i.date)>=0).sort((a,b)=>a.date.localeCompare(b.date)),soon=up[0]&&up[0].id;
-  const card=i=>{const st=i.st,n=st?st.patients.length:i.n,seen=st?st.patients.filter(p=>p.status==='seen').length:0,dd=i.date?dayDiff(i.date):null;
-    return'<div class="cl'+(i.id===soon?' soon':'')+'"><div class="t"><b>'+esc(i.title)+(dd===0?'<span class="when">Today</span>':dd===1?'<span class="when">Tomorrow</span>':'')+'</b><span>'+(i.date?esc(fmtDate(i.date))+' \u00b7 ':'')+({floor:'Floor (on treatment)',mdc:'MDC'}[i.kind]||'Neuro clinic')+' \u00b7 '+n+' patients'+(st?' \u00b7 seen '+seen+'/'+n+'<span class="minibar"><i style="width:'+(n?100*seen/n:0)+'%"></i></span>':' \u00b7 not started')+'</span></div>'+
+  const today=todayISO();if(!calSel)calSel=today;if(!calMon)calMon=calSel.slice(0,7);
+  const byDay={};items.forEach(i=>{const k=i.date||today;(byDay[k]=byDay[k]||[]).push(i)});
+  const [Y,M]=calMon.split('-').map(Number),first=new Date(Y,M-1,1),days=new Date(Y,M,0).getDate(),lead=first.getDay();
+  let grid='';for(let k=0;k<lead;k++)grid+='<span></span>';
+  for(let d=1;d<=days;d++){const iso=isoOf(new Date(Y,M-1,d)),c=byDay[iso]||[];
+    grid+='<button class="cd'+(iso===calSel?' sel':'')+(iso===today?' tod':'')+(c.length?' has':'')+'" data-day="'+iso+'"><b>'+d+'</b>'+(c.length?'<i>'+c.slice(0,3).map(x=>'<em style="background:'+(KC[x.kind]||KC.neuro)+'"></em>').join('')+'</i>':'')+'</button>'}
+  const card=i=>{const st=i.st,n=st?st.patients.length:i.n,seen=st?st.patients.filter(p=>p.status==='seen').length:0;
+    return'<div class="cl"><div class="t"><b><em class="kd" style="background:'+(KC[i.kind]||KC.neuro)+'"></em>'+esc(i.title)+'</b><span>'+({floor:'Floor (on treatment)',mdc:'MDC'}[i.kind]||'Neuro clinic')+' · '+n+' patients'+(st?' · seen '+seen+'/'+n+'<span class="minibar"><i style="width:'+(n?100*seen/n:0)+'%"></i></span>':' · not started')+'</span></div>'+
       '<button class="btn pri" data-open="'+esc(i.id)+'">Open</button>'+(st?'<button class="btn ghost sm" data-del="'+esc(i.id)+'" data-lib="0">Delete</button>':'')+'</div>'};
-  $('#home').innerHTML='<h2>Clinics</h2><p class="sub">Tap a clinic to open it. Your entries save in this browser as you type.</p>'+
-    (items.length?items.map(card).join(''):'<p>No clinics yet. Load your Word list below.</p>')+
-    '<h3>Load a Word list or backup</h3><div class="drop" id="drop"><p>Drop one or more .docx files here, or a backup (.json).</p><label class="btn" for="file">Choose files</label></div>';
+  const sd=new Date(calSel+'T00:00'),dayList=byDay[calSel]||[];
+  const upcoming=items.filter(i=>i.date&&i.date>calSel).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
+  $('#home').innerHTML='<div class="calw"><div class="calh"><button class="btn sm ghost" data-mon="-1" aria-label="Previous month">‹</button><b>'+first.toLocaleDateString('en-GB',{month:'long',year:'numeric'})+'</b><button class="btn sm ghost" data-mon="1" aria-label="Next month">›</button><span class="sp"></span><button class="btn sm" data-day="'+today+'">Today</button></div>'+
+    '<div class="cg">'+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>'<span class="wd">'+x+'</span>').join('')+grid+'</div>'+
+    '<div class="legend"><span><em style="background:'+KC.neuro+'"></em>Neuro</span><span><em style="background:'+KC.floor+'"></em>Floor</span><span><em style="background:'+KC.mdc+'"></em>MDC</span></div></div>'+
+    '<h3 class="dayh">'+sd.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})+(calSel===today?' · today':'')+'</h3>'+
+    (dayList.length?dayList.map(card).join(''):'<p class="sub">No clinics on this day.</p>')+
+    (upcoming.length?'<h3>Coming up</h3>'+upcoming.map(i=>'<button class="up" data-day="'+i.date+'"><b>'+esc(fmtDate(i.date))+'</b> '+esc(i.title)+'</button>').join(''):'')+
+    '<h3>Load a Word list or backup</h3><div class="drop" id="drop"><p>Drop one or more .docx files here, or a backup (.json). New lists go on the day you choose.</p><label class="btn" for="file">Choose files</label></div>';
 }
 function renderProg(){const n=S.patients.length,s=S.patients.filter(p=>p.status==='seen').length,ns=S.patients.filter(p=>p.status==='noshow').length;
   $('#progT').textContent='Seen '+s+'/'+n+(ns?' · '+ns+' no-show':'');$('#progB').style.width=(n?100*(s+ns)/n:0)+'%'}
@@ -787,22 +813,26 @@ $('#review').addEventListener('click',ev=>{const b=ev.target.closest('[data-go]'
 $('#review').addEventListener('input',ev=>{if(ev.target.id!=='rq')return;renderReview.q=ev.target.value;const pos=ev.target.selectionStart;renderReview();const n=$('#rq');n.focus();n.setSelectionRange(pos,pos)});
 $('#vdate').addEventListener('change',ev=>{if(!S)return;S.date=ev.target.value||todayISO();S.dateSet=!!ev.target.value;save()});
 $('#file').addEventListener('change',async ev=>{const f=Array.from(ev.target.files);ev.target.value='';if(f.length)await openFiles(f)});
+function dateFromName(n){const m=n.match(/(\d{1,2})[ ._-]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:[ ._-]*(\d{4}))?/i);if(!m)return'';
+  const mi=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[2].toLowerCase());const now=new Date();let y=m[3]?+m[3]:now.getFullYear();
+  let d=new Date(y,mi,+m[1]);if(!m[3]&&(d-now)/864e5< -120)d=new Date(y+1,mi,+m[1]);if(!m[3]&&(d-now)/864e5>240)d=new Date(y-1,mi,+m[1]);return isoOf(d)}
 async function openFiles(fs){
   fs=Array.from(fs);
   const js=fs.filter(f=>/\.json$/i.test(f.name)),dx=fs.filter(f=>/\.docx$/i.test(f.name));
   if(!js.length&&!dx.length){toast('Choose .docx Word files or a .json backup');return}
   for(const f of js){try{const d=migrate(JSON.parse(await f.text()));if(!d)throw 0;
       const ex=await DB.get('clinic:'+d.id);if(ex&&!await ask('Replace your entries for \u201c'+d.title+'\u201d on this computer with this backup?','Replace'))continue;
-      flush();await DB.set('clinic:'+d.id,d);S=d;cur=0;mode='clinic';boot();toast('Backup opened')}catch(e){toast(f.name+' could not be read')}}
+      flush();await DB.set('clinic:'+d.id,d);S=d;cur=0;mode='clinic';if(d.date){calSel=d.date;calMon=d.date.slice(0,7)}boot();toast('Backup opened')}catch(e){toast(f.name+' could not be read')}}
   if(!dx.length)return;
   const bufs=[];for(const f of dx)bufs.push({name:f.name,buf:await f.arrayBuffer()});
   const inC=S&&mode!=='home';
-  const kind=await dialog('<h4>'+(dx.length>1?dx.length+' Word files':esc(dx[0].name))+'</h4><p>'+(inC?'Add to \u201c'+esc(S.title)+'\u201d, or start a new clinic. ':'')+'What kind of list is this?</p><div class="acts" style="flex-direction:column;align-items:stretch">'+
-    (inC?'<button class="btn pri" data-r="add">Add to this clinic</button>':'')+'<button class="btn'+(inC?'':' pri')+'" data-r="neuro">New neuro clinic</button><button class="btn" data-r="floor">New floor clinic (on treatment)</button><button class="btn" data-r="mdc">New MDC list</button><button class="btn ghost" data-r="x">Cancel</button></div>');
+  const guess=dateFromName(dx.map(f=>f.name).join(' '))||(calSel&&!inC?calSel:todayISO());let pickDate=guess;
+  const kind=await dialog('<h4>'+(dx.length>1?dx.length+' Word files':esc(dx[0].name))+'</h4><label for="cDate">Clinic date (for a new clinic)</label><input type="date" class="t" id="cDate" value="'+guess+'" style="margin-bottom:10px"><p>'+(inC?'Add to \u201c'+esc(S.title)+'\u201d, or start a new clinic. ':'')+'What kind of list is this?</p><div class="acts" style="flex-direction:column;align-items:stretch">'+
+    (inC?'<button class="btn pri" data-r="add">Add to this clinic</button>':'')+'<button class="btn'+(inC?'':' pri')+'" data-r="neuro">New neuro clinic</button><button class="btn" data-r="floor">New floor clinic (on treatment)</button><button class="btn" data-r="mdc">New MDC list</button><button class="btn ghost" data-r="x">Cancel</button></div>',r=>{pickDate=($('#cDate')||{}).value||guess;return r});
   if(!kind)return;
   if(kind==='add'){const r=await addDocs(bufs,S.kind);save();boot();toast(r.added+' patients added'+(r.skipped?', '+r.skipped+' already in the list skipped':''));return}
   flush();
-  S=newClinic({title:dx.map(f=>f.name.replace(/\.docx$/i,'').replace(/_/g,' ')).join(' + '),kind});
+  S=newClinic({title:dx.map(f=>f.name.replace(/\.docx$/i,'').replace(/_/g,' ')).join(' + '),kind,date:pickDate});calSel=pickDate;calMon=pickDate.slice(0,7);
   const r=await addDocs(bufs,kind);if(!r.added){toast('No patients found');S=null;boot();return}
   cur=0;mode='clinic';save();flush();boot();window.scrollTo(0,0)
 }
@@ -810,6 +840,8 @@ $('#home').addEventListener('dragover',e=>{const d=e.target.closest('.drop');if(
 $('#home').addEventListener('dragleave',e=>{const d=e.target.closest('.drop');if(d)d.classList.remove('over')});
 $('#home').addEventListener('drop',e=>{const d=e.target.closest('.drop');if(!d)return;e.preventDefault();d.classList.remove('over');if(e.dataTransfer.files.length)openFiles(e.dataTransfer.files)});
 $('#home').addEventListener('click',async e=>{const o=e.target.closest('[data-open]');if(o){openClinic(o.dataset.open);return}
+  const dy=e.target.closest('[data-day]');if(dy){calSel=dy.dataset.day;calMon=calSel.slice(0,7);renderHome();return}
+  const mo=e.target.closest('[data-mon]');if(mo){const [y,m]=calMon.split('-').map(Number);const d=new Date(y,m-1+(+mo.dataset.mon),1);calMon=isoOf(d).slice(0,7);renderHome();return}
   const d=e.target.closest('[data-del]');if(!d)return;const lib=d.dataset.lib==='1';
   if(!await ask(lib?'Reset this clinic? All visit entries for it on this computer are cleared. Your prepared notes stay.':'Delete this clinic and all its entries from this computer? Save a backup first if you may need it.',lib?'Reset':'Delete'))return;
   {const c=await DB.get('clinic:'+d.dataset.del);if(c)for(const q of c.patients||[])for(const m of q.media||[])await DB.del('media:'+m.id)}
