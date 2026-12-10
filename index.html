@@ -66,6 +66,7 @@ button{cursor:pointer}
     <button class="mi" id="bkBtn">Save backup</button>
    </div></div>
   <input type="file" id="file" accept=".docx,.json" multiple class="hide">
+  <input type="file" id="mediaIn" accept="video/*,image/*" multiple class="hide">
 </header>
 
 <style>
@@ -225,6 +226,10 @@ textarea.t{width:100%;resize:vertical;min-height:62px;line-height:1.45}
 .sexq{outline:2px solid var(--flag);outline-offset:2px;border-radius:8px}
 .req{font-size:13px;font-weight:600;color:#c62828}
 .reqbar{margin-top:10px;padding:8px 12px;border-radius:8px;background:light-dark(#fdecea,#3a1513);color:light-dark(#b3261e,#ffb4ab);font-size:14px;font-weight:600}
+.media{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.media .mh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mi2{margin-top:10px}.mi2 .mt{display:flex;align-items:center;gap:8px;font-size:14px}.mi2 .mt span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi2 video,.mi2 img{width:100%;max-height:70vh;border-radius:8px;background:#000;margin-top:6px;display:block}
 .sublbl{font-size:13px;color:var(--mute);margin:12px 0 -2px;font-weight:600}
 .quick .sp,.bar .sp{flex:1}
 .phd{justify-content:space-between}
@@ -377,7 +382,7 @@ async function openClinic(id){
     (data.addons||[]).forEach(a=>{const p={id:uid(),src:null,addon:true,mrn:a.mrn||'',name:a.name,flags:[],prep:a.prep||'',sex:a.sex||'M',type:a.type||'new',mriDate:'',fx:null,status:a.status||'seen',override:a.override??null};p.enc=Object.assign(blankEnc(p),a.enc||{});S.patients.push(p)});
   }else S=migrate(d);
   if(!S.dateSet)S.date=todayISO();
-  cur=0;mode='clinic';filt='all';save();flush();DB.set('last',S.id);boot();window.scrollTo(0,0)
+  mediaNode=null;mediaPid=null;cur=0;mode='clinic';filt='all';save();flush();DB.set('last',S.id);boot();window.scrollTo(0,0)
 }
 /* ---------- note composition ---------- */
 function pro(p){return p.sex==='F'?{He:'She',he:'she',his:'her',him:'her'}:p.sex==='M'?{He:'He',he:'he',his:'his',him:'him'}:{He:'[He/She]',he:'[he/she]',his:'[his/her]',him:'[him/her]'}}
@@ -535,7 +540,7 @@ function renderList(){
   let lastD=-2;
   S.patients.forEach((p,i)=>{if(!show(p))return;
     const g=p.addon?-1:p.src.d;if(g!==lastD&&(S.docs.length>1||p.addon)){html+='<div class="grp">'+esc(p.addon?'Added in clinic':S.docs[g].name.replace(/\.docx$/i,''))+'</div>';lastD=g}
-    html+='<button class="pt'+(i===cur?' on':'')+(p.status==='seen'?' seen':'')+'" data-i="'+i+'"><b>'+(i+1)+'. '+esc(p.name)+'</b><small><span class="dot '+stCls(p)+'"></span>'+esc(p.mrn)+' <span class="tag">'+TYPES[p.type]+'</span>'+(p.addon?'<span class="tag add">Add-on</span>':'')+(p.enc&&p.enc.virtual?'<span class="tag">Virtual</span>':'')+'</small></button>'});
+    html+='<button class="pt'+(i===cur?' on':'')+(p.status==='seen'?' seen':'')+'" data-i="'+i+'"><b>'+(i+1)+'. '+esc(p.name)+'</b><small><span class="dot '+stCls(p)+'"></span>'+esc(p.mrn)+' <span class="tag">'+TYPES[p.type]+'</span>'+(p.addon?'<span class="tag add">Add-on</span>':'')+(p.enc&&p.enc.virtual?'<span class="tag">Virtual</span>':'')+(p.media&&p.media.length?'<span class="tag">\u25B6 '+p.media.length+'</span>':'')+'</small></button>'});
   html+='<button class="pt addpt" data-add="1"><b>+ Add patient</b><small>not in the prepared list</small></button>';
   $('#list').innerHTML=html;
 }
@@ -632,10 +637,12 @@ function renderPane(){
      :'<div class="plab"><span>'+(mdc?'Case summary':'Prepared note')+'</span><button class="btn sm ghost" data-a="prep">'+(prepOpen?'Collapse':'Expand')+'</button></div><div class="prep'+(prepOpen?'':' closed')+'">'+esc(sp.body.replace(/^\s+/,''))+'</div>')+
    '<div class="plab"><span>'+(mdc?'MDC discussion, then decision':'Today’s visit, then plan')+'</span>'+(p.override!=null?'<span class="edited">Edited by hand, form paused. <button class="btn sm" data-a="regen">Rebuild from form</button></span>':'<span>editable</span>')+'</div>'+
    '<textarea id="vtext" aria-label="Visit note">'+esc(visitText(p))+'</textarea></div>'+
+   '<div id="mediaSlot"></div>'+
    (missing(p).length?'<div class="reqbar">Required before copying: '+missing(p).join(' and ')+'</div>':'')+'<div class="bar"><button class="btn pri" data-a="copyfull"'+(missing(p).length?' aria-disabled="true" style="opacity:.45"':'')+'>Copy full note</button><button class="btn" data-a="copyvisit">Copy visit + plan</button><span class="sp"></span>'+
    (p.status!=='seen'?'<button class="btn" data-a="seen">Mark seen</button>':'')+(cur<S.patients.length-1?'<button class="btn ghost" data-a="next">Next →</button>':'')+'</div></div>'+
   '</div></div>';
   autosize($('#vtext'));
+  placeMedia(p);
 }
 let sumAll=false;
 function planOf(p){return splitVisit(visitText(p)).plan.toLowerCase()}
@@ -679,6 +686,30 @@ function renderReview(){
   $('#review').innerHTML='<div class="rhd"><input class="t" id="rq" placeholder="Search name, MRN or text" value="'+esc(renderReview.q||'')+'"><span style="font-size:14px;color:var(--mute)">'+ps.length+' of '+S.patients.length+'</span></div>'+
     ps.map(({p,i})=>'<article class="rc"><div class="h"><span class="dot '+stCls(p)+'"></span><b>'+(i+1)+'. '+esc(p.name)+'</b><span class="m">MRN '+esc(p.mrn||'—')+'</span><span class="tag">'+TYPES[p.type]+'</span>'+p.flags.map(f=>'<span class="flagc">'+esc(f)+'</span>').join('')+'<span class="sp"></span><button class="btn sm" data-go="'+i+'">Open visit form</button></div><pre>'+esc((p.prep||'').replace(/\s+$/,'')||'(no prepared note)')+'</pre>'+(touched(p)?'<pre style="border-top:1px dashed var(--line)">'+esc(visitText(p))+'</pre>':'')+'</article>').join('');
 }
+/* ---------- videos & images per patient (stored as files in this browser, not in backups) ---------- */
+let mediaNode=null,mediaPid=null;const mediaURL=new Map();
+function placeMedia(p){const slot=$('#mediaSlot');if(!slot)return;
+  if(mediaNode&&mediaPid===p.id){slot.replaceWith(mediaNode);return}
+  mediaPid=p.id;mediaNode=document.createElement('div');mediaNode.id='media';mediaNode.className='media';slot.replaceWith(mediaNode);drawMedia(p)}
+async function drawMedia(p){const box=mediaNode;if(!box)return;const items=p.media||[];
+  box.innerHTML='<div class="mh"><b>Videos & images'+(items.length?' ('+items.length+')':'')+'</b><label class="btn sm" for="mediaIn">+ Add</label></div>'+(items.length?'':'<p class="note-s">Attach SRS history videos, MRI screenshots or plan images for this patient. They stay on this device only and are not included in backups.</p>')+'<div class="ml"></div>';
+  const list=box.querySelector('.ml');
+  for(const m of items){const it=document.createElement('div');it.className='mi2';
+    it.innerHTML='<div class="mt"><span>'+esc(m.name)+'</span><small>'+(m.size/1048576).toFixed(1)+' MB</small><button class="btn sm ghost" data-mdel="'+esc(m.id)+'">Remove</button></div>';
+    list.appendChild(it);
+    let url=mediaURL.get(m.id);
+    if(!url){const r=await DB.get('media:'+m.id);if(!r||!r.blob){it.insertAdjacentHTML('beforeend','<p class="note-s">File missing on this device.</p>');continue}url=URL.createObjectURL(r.blob);mediaURL.set(m.id,url)}
+    const el=document.createElement(/^image\//.test(m.type)?'img':'video');el.src=url;if(el.tagName==='VIDEO'){el.controls=true;el.setAttribute('playsinline','');el.preload='metadata'}
+    it.appendChild(el)}
+}
+$('#mediaIn').addEventListener('change',async ev=>{const fs=Array.from(ev.target.files);ev.target.value='';if(!fs.length||!S)return;const p=S.patients[cur];p.media=p.media||[];
+  for(const f of fs){const id=uid();try{await DB.set('media:'+id,{blob:f,name:f.name,type:f.type});
+    if(!(await DB.get('media:'+id)))throw 0;p.media.push({id,name:f.name,size:f.size,type:f.type})}catch(e){toast('Could not store '+f.name+' on this device')}}
+  save();renderList();mediaPid=null;drawMediaFor(p)});
+function drawMediaFor(p){if(mediaNode&&S.patients[cur]===p){mediaPid=p.id;drawMedia(p)}}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-mdel]');if(!b||!S)return;const p=S.patients[cur];const m=(p.media||[]).find(x=>x.id===b.dataset.mdel);if(!m)return;
+  if(!await ask('Remove '+m.name+' from this patient?','Remove'))return;
+  await DB.del('media:'+m.id);const u=mediaURL.get(m.id);if(u){URL.revokeObjectURL(u);mediaURL.delete(m.id)}p.media=p.media.filter(x=>x!==m);save();renderList();drawMediaFor(p)});
 function autosize(t){if(!t)return;t.style.height='auto';t.style.height=Math.max(260,t.scrollHeight+4)+'px'}
 function refreshNote(){const p=S.patients[cur];const t=$('#vtext');if(t&&p.override==null){t.value=visitNote(p);autosize(t)}renderList();save()}
 function rerender(){save();renderProg();renderList();const y=window.scrollY;renderPane();window.scrollTo(0,y)}
@@ -781,6 +812,7 @@ $('#home').addEventListener('drop',e=>{const d=e.target.closest('.drop');if(!d)r
 $('#home').addEventListener('click',async e=>{const o=e.target.closest('[data-open]');if(o){openClinic(o.dataset.open);return}
   const d=e.target.closest('[data-del]');if(!d)return;const lib=d.dataset.lib==='1';
   if(!await ask(lib?'Reset this clinic? All visit entries for it on this computer are cleared. Your prepared notes stay.':'Delete this clinic and all its entries from this computer? Save a backup first if you may need it.',lib?'Reset':'Delete'))return;
+  {const c=await DB.get('clinic:'+d.dataset.del);if(c)for(const q of c.patients||[])for(const m of q.media||[])await DB.del('media:'+m.id)}
   await DB.del('clinic:'+d.dataset.del);renderHome()});
 function closeMenu(){$('#menu').classList.add('hide');$('#menuBtn').setAttribute('aria-expanded','false')}
 $('#menuBtn').addEventListener('click',ev=>{ev.stopPropagation();const h=$('#menu').classList.toggle('hide');$('#menuBtn').setAttribute('aria-expanded',String(!h))});
