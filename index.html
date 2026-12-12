@@ -486,7 +486,8 @@ function otvNote(p,acc){
 function mdcNote(p){
   const e=p.enc,out=[];
   const at=ATT.filter(([k])=>e.att[k]).map(([,l])=>l.toLowerCase());
-  out.push('The case was discussed at the multidisciplinary clinic (MDC)'+(at.length?', attended by '+list(at):'')+'.');
+  const md=S.date?new Date(S.date+'T00:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'';
+  out.push('The case was discussed at the multidisciplinary clinic (MDC)'+(md?' on '+md:'')+(at.length?', attended by '+list(at):'')+'.');
   if(e.caseFree.trim())out.push(e.caseFree.trim());
   const R=[];const d=e.imgDate.trim();
   if(e.img||e.imgRes)R.push('Imaging was reviewed'+(d?' (MRI dated '+d+')':'')+(IMGTXT[e.imgRes]?': '+IMGTXT[e.imgRes]:'')+'.');
