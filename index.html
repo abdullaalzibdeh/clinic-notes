@@ -95,6 +95,7 @@ button{cursor:pointer}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--mute);margin-top:8px}.legend span{display:flex;align-items:center;gap:5px}
 .dayh{font-size:17px!important;color:var(--ink)!important;margin-top:18px!important}
 .up{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;margin-bottom:6px;font-size:14px}
+.appver{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:22px;padding-top:14px;border-top:1px solid var(--line)}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;background:var(--panel);margin-top:8px}
 .drop.over{border-color:var(--acc);background:var(--accbg)}
 .drop p{color:var(--mute);margin:0 0 12px;font-size:15px}
@@ -556,7 +557,8 @@ async function renderHome(){
     '<h3 class="dayh">'+sd.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})+(calSel===today?' · today':'')+'</h3>'+
     (dayList.length?dayList.map(card).join(''):'<p class="sub">No clinics on this day.</p>')+
     (upcoming.length?'<h3>Coming up</h3>'+upcoming.map(i=>'<button class="up" data-day="'+i.date+'"><b>'+esc(fmtDate(i.date))+'</b> '+esc(i.title)+'</button>').join(''):'')+
-    '<h3>Load a Word list or backup</h3><div class="drop" id="drop"><p>Drop one or more .docx files here, or a backup (.json). New lists go on the day you choose.</p><label class="btn" for="file">Choose files</label></div>';
+    '<h3>Load a Word list or backup</h3><div class="drop" id="drop"><p>Drop one or more .docx files here, or a backup (.json). New lists go on the day you choose.</p><label class="btn" for="file">Choose files</label></div><div id="appver" class="appver"></div>';
+  if(window.pwaFooter)window.pwaFooter();
 }
 function renderProg(){const n=S.patients.length,s=S.patients.filter(p=>p.status==='seen').length,ns=S.patients.filter(p=>p.status==='noshow').length;
   $('#progT').textContent='Seen '+s+'/'+n+(ns?' · '+ns+' no-show':'');$('#progB').style.width=(n?100*(s+ns)/n:0)+'%'}
@@ -955,6 +957,15 @@ dl={save({filename,data}){
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
   return dialog('<h4>File ready</h4><p>'+esc(filename)+'</p><p class="note-s">'+(ios?'Tap Save, then \u201cSave to Files\u201d.':'Tap Save to download it.')+'</p><div class="acts"><button class="btn" data-r="x">Cancel</button><button class="btn pri" data-r="go">Save</button></div>',r=>{if(r==='go')go();return r})
     .then(r=>{if(!r)throw{code:'declined'};return{status:'saved'}})}};
+const APPV='20261212161831';
+window.pwaFooter=()=>{const el=$('#appver');if(!el)return;const v=APPV.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d).*/,'$3/$2/$1 $4:$5');
+  el.innerHTML='<button class="btn sm" id="updBtn">Check for updates</button><span class="note-s">Version '+v+'</span>';
+  el.querySelector('#updBtn').onclick=async()=>{if(!navigator.onLine){toast('No internet. Connect and try again.');return}
+    toast('Checking\u2026');try{await flush()}catch(e){}
+    try{const t=await (await fetch('index.html?check='+Date.now(),{cache:'no-store'})).text();const m=t.match(/const APPV='(\d+)'/);
+      if(m&&m[1]!==APPV){const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg)try{await reg.update()}catch(e){}
+        toast('Updating\u2026');setTimeout(()=>location.reload(),700)}
+      else toast('You have the latest version')}catch(e){toast('Could not check. Try again.')}}};
 boot();
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});let reloaded=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloaded)return;reloaded=true;flush();toast('App updated')})}
 }
