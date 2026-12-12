@@ -486,8 +486,9 @@ function otvNote(p,acc){
 function mdcNote(p){
   const e=p.enc,out=[];
   const at=ATT.filter(([k])=>e.att[k]).map(([,l])=>l.toLowerCase());
-  const md=S.date?new Date(S.date+'T00:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'';
-  out.push('The case was discussed at the multidisciplinary clinic (MDC)'+(md?' on '+md:'')+(at.length?', attended by '+list(at):'')+'.');
+  const dd=S.date?S.date.split('-').map(Number):null,ord=n=>n+((n%100>=11&&n%100<=13)?'th':(['th','st','nd','rd'][n%10]||'th'));
+  const md=dd?'the '+ord(dd[2])+' of '+['January','February','March','April','May','June','July','August','September','October','November','December'][dd[1]-1]+' '+dd[0]:'';
+  out.push('The case was discussed at the neuro multidisciplinary clinic (MDC)'+(md?' on '+md:'')+(at.length?', attended by '+list(at):'')+'.');
   if(e.caseFree.trim())out.push(e.caseFree.trim());
   const R=[];const d=e.imgDate.trim();
   if(e.img||e.imgRes)R.push('Imaging was reviewed'+(d?' (MRI dated '+d+')':'')+(IMGTXT[e.imgRes]?': '+IMGTXT[e.imgRes]:'')+'.');
