@@ -453,7 +453,7 @@ function visitNote(p){
   if(p.type==='mdc')return mdcNote(p);
   const acc=accOf(e,P);
   if(p.type==='otv')return otvNote(p,acc);
-  const lead=e.virtual?'Patient was called virtually':p.type==='new'?'Patient was seen in the clinic for the first time':p.type==='ref'?'Patient was seen in the clinic as a referral'+(e.refFrom.trim()?' from '+e.refFrom.trim():''):'Patient was seen in the clinic for follow-up';
+  const lead=e.virtual?'Patient was called virtually':p.type==='new'?'Patient was seen in the clinic':p.type==='ref'?'Patient was seen in the clinic as a referral'+(e.refFrom.trim()?' from '+e.refFrom.trim():''):'Patient was seen in the clinic for follow-up';
   out.push(firstLine(p,e,acc,lead));
   const S2=[];
   const sx=Object.entries(e.sx).map(([k,t])=>(t==='new'?'new ':'')+k.toLowerCase()+(t&&t!=='new'?' ('+t+')':''));
@@ -1039,7 +1039,7 @@ dl={save({filename,data}){
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
   return dialog('<h4>File ready</h4><p>'+esc(filename)+'</p><p class="note-s">'+(ios?'Tap Save, then \u201cSave to Files\u201d.':'Tap Save to download it.')+'</p><div class="acts"><button class="btn" data-r="x">Cancel</button><button class="btn pri" data-r="go">Save</button></div>',r=>{if(r==='go')go();return r})
     .then(r=>{if(!r)throw{code:'declined'};return{status:'saved'}})}};
-const APPV='20261214102352';
+const APPV='20261214173759';
 window.pwaFooter=()=>{const el=$('#appver');if(!el)return;const v=APPV.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d).*/,'$3/$2/$1 $4:$5');
   el.innerHTML='<button class="btn sm" id="updBtn">Check for updates</button><span class="note-s">Version '+v+'</span>';
   el.querySelector('#updBtn').onclick=async()=>{if(!navigator.onLine){toast('No internet. Connect and try again.');return}
