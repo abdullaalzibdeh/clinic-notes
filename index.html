@@ -244,6 +244,17 @@ textarea.t{width:100%;resize:vertical;min-height:62px;line-height:1.45}
 .media .mh{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .mi2{margin-top:10px}.mi2 .mt{display:flex;align-items:center;gap:8px;font-size:14px}.mi2 .mt span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mi2 video,.mi2 img{width:100%;max-height:70vh;border-radius:8px;background:#000;margin-top:6px;display:block}
+.pad{position:fixed;inset:0;z-index:35;background:var(--bg);display:flex;flex-direction:column}
+.padbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px max(10px,env(safe-area-inset-left));padding-top:max(8px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+.padbar b{font-size:15px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.padbar .sp{flex:1}
+.pcol{display:flex;gap:6px}.pcol button{width:26px;height:26px;border-radius:50%;border:2px solid var(--bg);box-shadow:0 0 0 1px var(--line)}.pcol button.on{box-shadow:0 0 0 2px var(--acc)}
+.pg{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}
+.padwrap{flex:1;position:relative;overflow:hidden;background:repeating-linear-gradient(#fff,#fff 35px,#e8eef0 36px)}
+:root[data-theme=dark] .padwrap{background:repeating-linear-gradient(#fff,#fff 35px,#e8eef0 36px)}
+#padCv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.inkbox{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.inkbox .mh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.inkthumb{display:block;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
 .sublbl{font-size:13px;color:var(--mute);margin:12px 0 -2px;font-weight:600}
 .quick .sp,.bar .sp{flex:1}
 .phd{justify-content:space-between}
@@ -253,6 +264,22 @@ textarea.t{width:100%;resize:vertical;min-height:62px;line-height:1.45}
 @media(max-width:600px){.stt{flex-basis:92px}.sh{padding:12px}}
 </style>
 <div id="nosave" class="hide" style="position:sticky;top:0;z-index:20;background:#b3261e;color:#fff;padding:10px 16px;font-size:15px;font-weight:600">This browser is not saving your entries. Copy each note into the EHR right after the patient, or open the app in another browser.</div>
+<div id="pad" class="pad hide" role="dialog" aria-label="Handwriting pad">
+  <div class="padbar">
+    <button class="btn sm" data-pa="prevpt" aria-label="Previous patient">‹</button>
+    <b id="padWho"></b>
+    <button class="btn sm" data-pa="nextpt" aria-label="Next patient">›</button>
+    <span class="sp"></span>
+    <span class="seg small" id="padTool"><button data-tool="pen" class="on">Pen</button><button data-tool="erase">Eraser</button></span>
+    <span class="pcol"><button data-col="#14161a" class="on" style="background:#14161a" aria-label="Black"></button><button data-col="#1f5fbf" style="background:#1f5fbf" aria-label="Blue"></button><button data-col="#c62828" style="background:#c62828" aria-label="Red"></button></span>
+    <button class="btn sm" data-pa="undo">Undo</button>
+    <button class="btn sm ghost" data-pa="clear">Clear page</button>
+    <button class="btn sm" id="padPen" data-pa="penonly">Pencil only ✓</button>
+    <span class="pg"><button class="btn sm" data-pa="prevpg" aria-label="Previous page">←</button><span id="padPg"></span><button class="btn sm" data-pa="nextpg" aria-label="Next page">→</button></span>
+    <button class="btn sm pri" data-pa="close">Done</button>
+  </div>
+  <div class="padwrap"><canvas id="padCv"></canvas></div>
+</div>
 <div class="toast" id="toast"></div>
 <div class="modal hide" id="modal"><div id="mbody"></div></div>
 
@@ -570,7 +597,7 @@ function renderList(){
   let lastD=-2;
   S.patients.forEach((p,i)=>{if(!show(p))return;
     const g=p.addon?-1:p.src.d;if(g!==lastD&&(S.docs.length>1||p.addon)){html+='<div class="grp">'+esc(p.addon?'Added in clinic':S.docs[g].name.replace(/\.docx$/i,''))+'</div>';lastD=g}
-    html+='<button class="pt'+(i===cur?' on':'')+(p.status==='seen'?' seen':'')+'" data-i="'+i+'"><b>'+(i+1)+'. '+esc(p.name)+'</b><small><span class="dot '+stCls(p)+'"></span>'+esc(p.mrn)+' <span class="tag">'+TYPES[p.type]+'</span>'+(p.addon?'<span class="tag add">Add-on</span>':'')+(p.enc&&p.enc.virtual?'<span class="tag">Virtual</span>':'')+(p.media&&p.media.length?'<span class="tag">\u25B6 '+p.media.length+'</span>':'')+'</small></button>'});
+    html+='<button class="pt'+(i===cur?' on':'')+(p.status==='seen'?' seen':'')+'" data-i="'+i+'"><b>'+(i+1)+'. '+esc(p.name)+'</b><small><span class="dot '+stCls(p)+'"></span>'+esc(p.mrn)+' <span class="tag">'+TYPES[p.type]+'</span>'+(p.addon?'<span class="tag add">Add-on</span>':'')+(p.enc&&p.enc.virtual?'<span class="tag">Virtual</span>':'')+(p.media&&p.media.length?'<span class="tag">\u25B6 '+p.media.length+'</span>':'')+(p.ink?'<span class="tag">\u270E</span>':'')+'</small></button>'});
   html+='<button class="pt addpt" data-add="1"><b>+ Add patient</b><small>not in the prepared list</small></button>';
   $('#list').innerHTML=html;
 }
@@ -659,7 +686,7 @@ function renderPane(){
     '<div class="row" style="margin:0;gap:8px">'+(mdc?'':seg('virt',[['0','In clinic'],['1','Virtual']],e.virtual?'1':'0'))+seg('status',[['','Unseen'],['seen','Seen'],['noshow','No-show']],p.status,'st')+'</div>'+
     (p.flags.length?'<div class="flags">'+p.flags.map(f=>'<span class="flagc">'+esc(f)+'</span>').join('')+'</div>':'')+'</div>'+
   '<div class="cols"><div>'+
-   '<div class="quick">'+(mdc?'':'<button class="btn sm" data-a="stable">'+(otv?'Tolerating well, continue RT':'Stable follow-up')+'</button>')+'<button class="btn sm ghost" data-a="openall">'+(OPEN.size?'Close all':'Open all')+'</button><span class="sp"></span><button class="btn sm ghost" data-a="reset">Reset</button>'+(p.addon?'<button class="btn sm ghost" data-a="remove">Remove patient</button>':'')+'</div>'+
+   '<div class="quick">'+(mdc?'':'<button class="btn sm" data-a="stable">'+(otv?'Tolerating well, continue RT':'Stable follow-up')+'</button>')+'<button class="btn sm" data-a="pad">✎ Pad</button><button class="btn sm ghost" data-a="openall">'+(OPEN.size?'Close all':'Open all')+'</button><span class="sp"></span><button class="btn sm ghost" data-a="reset">Reset</button>'+(p.addon?'<button class="btn sm ghost" data-a="remove">Remove patient</button>':'')+'</div>'+
    '<div class="secs">'+form+'</div>'+
   '</div>'+
   '<div class="note"><div class="box">'+
@@ -667,12 +694,13 @@ function renderPane(){
      :'<div class="plab"><span>'+(mdc?'Case summary':'Prepared note')+'</span><button class="btn sm ghost" data-a="prep">'+(prepOpen?'Collapse':'Expand')+'</button></div><div class="prep'+(prepOpen?'':' closed')+'">'+esc(sp.body.replace(/^\s+/,''))+'</div>')+
    '<div class="plab"><span>'+(mdc?'MDC discussion, then decision':'Today’s visit, then plan')+'</span>'+(p.override!=null?'<span class="edited">Edited by hand, form paused. <button class="btn sm" data-a="regen">Rebuild from form</button></span>':'<span>editable</span>')+'</div>'+
    '<textarea id="vtext" aria-label="Visit note">'+esc(visitText(p))+'</textarea></div>'+
-   '<div id="mediaSlot"></div>'+
+   '<div id="inkSlot"></div><div id="mediaSlot"></div>'+
    (missing(p).length?'<div class="reqbar">Required before copying: '+missing(p).join(' and ')+'</div>':'')+'<div class="bar"><button class="btn pri" data-a="copyfull"'+(missing(p).length?' aria-disabled="true" style="opacity:.45"':'')+'>Copy full note</button><button class="btn" data-a="copyvisit">Copy visit + plan</button><span class="sp"></span>'+
    (p.status!=='seen'?'<button class="btn" data-a="seen">Mark seen</button>':'')+(cur<S.patients.length-1?'<button class="btn ghost" data-a="next">Next →</button>':'')+'</div></div>'+
   '</div></div>';
   autosize($('#vtext'));
   placeMedia(p);
+  drawInkBox(p);
 }
 let sumAll=false;
 function planOf(p){return splitVisit(visitText(p)).plan.toLowerCase()}
@@ -740,6 +768,57 @@ function drawMediaFor(p){if(mediaNode&&S.patients[cur]===p){mediaPid=p.id;drawMe
 document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-mdel]');if(!b||!S)return;const p=S.patients[cur];const m=(p.media||[]).find(x=>x.id===b.dataset.mdel);if(!m)return;
   if(!await ask('Remove '+m.name+' from this patient?','Remove'))return;
   await DB.del('media:'+m.id);const u=mediaURL.get(m.id);if(u){URL.revokeObjectURL(u);mediaURL.delete(m.id)}p.media=p.media.filter(x=>x!==m);save();renderList();drawMediaFor(p)});
+/* ---------- handwriting pad (strokes saved in this browser and in backups) ---------- */
+const INK={pid:null,data:null,page:0,tool:'pen',col:'#14161a',penOnly:true,cur:null,undo:[]};
+try{INK.penOnly=localStorage.getItem('cnb:penOnly')!=='0'}catch(e){}
+async function inkLoad(p){const d=await DB.get('ink:'+p.id);return d&&d.pages?d:{pages:[[]]}}
+let inkT=null;
+function inkSave(p){clearTimeout(inkT);const snap={pages:INK.data.pages};inkT=setTimeout(()=>{DB.set('ink:'+p.id,snap).catch(()=>toast('Could not save handwriting on this device'))},200);
+  const n=snap.pages.filter(pg=>pg.length).length;if((p.ink||0)!==n){p.ink=n;save();renderList()}}
+function cvSize(){const cv=$('#padCv'),r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);return{cv,W:r.width,H:r.height,dpr}}
+function drawStroke(ctx,st,W){const pts=st.p;if(!pts.length)return;ctx.strokeStyle=st.c;ctx.lineCap='round';ctx.lineJoin='round';
+  if(pts.length===1){ctx.beginPath();ctx.fillStyle=st.c;ctx.arc(pts[0][0]*W,pts[0][1]*W,st.w*W*(0.4+pts[0][2]*0.6)/2,0,7);ctx.fill();return}
+  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];ctx.lineWidth=Math.max(0.6,st.w*W*(0.4+b[2]*0.6));ctx.beginPath();ctx.moveTo(a[0]*W,a[1]*W);ctx.lineTo(b[0]*W,b[1]*W);ctx.stroke()}}
+function padRedraw(){const {cv,W,dpr}=cvSize(),ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cv.width,cv.height);
+  for(const st of INK.data.pages[INK.page])drawStroke(ctx,st,W);$('#padPg').textContent='Page '+(INK.page+1)+'/'+INK.data.pages.length}
+async function openPad(){if(!S)return;const p=S.patients[cur];INK.pid=p.id;INK.data=await inkLoad(p);INK.page=0;INK.undo=[];
+  $('#padWho').textContent=(cur+1)+'. '+p.name;$('#pad').classList.remove('hide');
+  $('#padPen').textContent=INK.penOnly?'Pencil only \u2713':'Finger drawing on';requestAnimationFrame(padRedraw)}
+function closePad(){$('#pad').classList.add('hide');const p=S&&S.patients[cur];if(p){renderList();drawInkBox(p)}}
+async function drawInkBox(p){const slot=$('#inkSlot');if(!slot)return;const d=p.ink?await DB.get('ink:'+p.id):null;if(S.patients[cur]!==p)return;
+  const pages=d&&d.pages?d.pages.filter(pg=>pg.length):[];
+  slot.innerHTML='<div class="inkbox"><div class="mh"><b>Handwritten notes'+(pages.length?' ('+pages.length+' page'+(pages.length>1?'s':'')+')':'')+'</b><button class="btn sm" data-a="pad">\u270E '+(pages.length?'Open pad':'Write')+'</button></div>'+(pages.length?'':'<p class="note-s">Write with the Apple Pencil during clinic or MDC, then fill the form from it later. Saved on this device and in backups.</p>')+'</div>';
+  const box=slot.firstChild;
+  for(const pg of pages){const c=document.createElement('canvas');c.className='inkthumb';c.dataset.a='pad';const w=box.clientWidth-24||400,h=Math.round(w*0.75),dpr=window.devicePixelRatio||1;
+    c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+    for(const st of pg)drawStroke(ctx,st,w);box.appendChild(c)}}
+$('#pane').addEventListener('click',ev=>{const c=ev.target.closest('canvas.inkthumb');if(c)openPad()});
+(()=>{const cv=$('#padCv');let W=1;
+  const pt=e=>{const r=cv.getBoundingClientRect();W=r.width;return[(e.clientX-r.left)/W,(e.clientY-r.top)/W,e.pointerType==='pen'?(e.pressure||0.5):0.5]};
+  const eraseAt=q=>{const pg=INK.data.pages[INK.page],R=0.012;for(let i=pg.length-1;i>=0;i--){if(pg[i].p.some(a=>Math.hypot(a[0]-q[0],a[1]-q[1])<R)){INK.undo.push({t:'del',i,st:pg[i],pg:INK.page});pg.splice(i,1);padRedraw()}}};
+  cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&INK.penOnly)return;e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}const q=pt(e);
+    if(INK.tool==='erase'){INK.cur={erase:true};eraseAt(q);return}
+    INK.cur={c:INK.col,w:0.0042,p:[q]};INK.data.pages[INK.page].push(INK.cur);INK.undo.push({t:'add',pg:INK.page});
+    const ctx=cv.getContext('2d');ctx.setTransform(window.devicePixelRatio||1,0,0,window.devicePixelRatio||1,0,0);drawStroke(ctx,INK.cur,W)});
+  cv.addEventListener('pointermove',e=>{if(!INK.cur)return;e.preventDefault();let evs=e.getCoalescedEvents?e.getCoalescedEvents():[];if(!evs.length)evs=[e];
+    for(const ce of evs){const q=pt(ce);if(INK.cur.erase){eraseAt(q);continue}
+      const a=INK.cur.p[INK.cur.p.length-1];INK.cur.p.push(q);const ctx=cv.getContext('2d');ctx.setTransform(window.devicePixelRatio||1,0,0,window.devicePixelRatio||1,0,0);
+      ctx.strokeStyle=INK.cur.c;ctx.lineCap='round';ctx.lineWidth=Math.max(0.6,INK.cur.w*W*(0.4+q[2]*0.6));ctx.beginPath();ctx.moveTo(a[0]*W,a[1]*W);ctx.lineTo(q[0]*W,q[1]*W);ctx.stroke()}});
+  const end=()=>{if(!INK.cur)return;INK.cur=null;const p=S.patients.find(x=>x.id===INK.pid);if(p)inkSave(p)};
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+  $('#pad').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const p=S.patients.find(x=>x.id===INK.pid);
+    if(b.dataset.tool){INK.tool=b.dataset.tool;b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));return}
+    if(b.dataset.col){INK.col=b.dataset.col;INK.tool='pen';b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('#padTool').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.tool==='pen'));return}
+    const a=b.dataset.pa;if(!a)return;
+    if(a==='close'){if(p)inkSave(p);closePad();return}
+    if(a==='undo'){const u=INK.undo.pop();if(!u)return;const pg=INK.data.pages[u.pg];if(u.t==='add')pg.pop();else if(u.t==='del')pg.splice(u.i,0,u.st);else if(u.t==='clear')INK.data.pages[u.pg]=u.old;INK.page=u.pg;padRedraw();if(p)inkSave(p);return}
+    if(a==='clear'){const pg=INK.data.pages[INK.page];if(!pg.length)return;INK.undo.push({t:'clear',pg:INK.page,old:pg.slice()});INK.data.pages[INK.page]=[];padRedraw();if(p)inkSave(p);return}
+    if(a==='penonly'){INK.penOnly=!INK.penOnly;try{localStorage.setItem('cnb:penOnly',INK.penOnly?'1':'0')}catch(e){}b.textContent=INK.penOnly?'Pencil only \u2713':'Finger drawing on';return}
+    if(a==='nextpg'){if(INK.page===INK.data.pages.length-1){if(!INK.data.pages[INK.page].length)return;INK.data.pages.push([])}INK.page++;padRedraw();return}
+    if(a==='prevpg'){if(INK.page>0){INK.page--;padRedraw()}return}
+    if(a==='nextpt'||a==='prevpt'){if(p)inkSave(p);const n=cur+(a==='nextpt'?1:-1);if(n<0||n>=S.patients.length)return;cur=n;renderList();renderPane();openPad();return}});
+  window.addEventListener('resize',()=>{if(!$('#pad').classList.contains('hide'))padRedraw()});
+})();
 function autosize(t){if(!t)return;t.style.height='auto';t.style.height=Math.max(260,t.scrollHeight+4)+'px'}
 function refreshNote(){const p=S.patients[cur];const t=$('#vtext');if(t&&p.override==null){t.value=visitNote(p);autosize(t)}renderList();save()}
 function rerender(){save();renderProg();renderList();const y=window.scrollY;renderPane();window.scrollTo(0,y)}
@@ -762,6 +841,7 @@ $('#pane').addEventListener('click',async ev=>{
   if(a){
     const miss=missing(p);
     if((a==='copyfull'||a==='copyvisit'||a==='seen')&&miss.length){toast('Choose first: '+miss.join(' and '));return}
+    if(a==='pad'){openPad();return}
     if(a==='copyfull'){copy(fullNote(p));return}
     if(a==='copyvisit'){copy(vhead(p)+visitText(p));return}
     if(a==='seen'){p.status='seen';rerender();toast('Marked seen');return}
@@ -826,6 +906,7 @@ async function openFiles(fs){
   if(!js.length&&!dx.length){toast('Choose .docx Word files or a .json backup');return}
   for(const f of js){try{const d=migrate(JSON.parse(await f.text()));if(!d)throw 0;
       const ex=await DB.get('clinic:'+d.id);if(ex&&!await ask('Replace your entries for \u201c'+d.title+'\u201d on this computer with this backup?','Replace'))continue;
+      if(d.__ink){for(const [k,v] of Object.entries(d.__ink))await DB.set('ink:'+k,v);delete d.__ink}
       flush();await DB.set('clinic:'+d.id,d);S=d;cur=0;mode='clinic';if(d.date){calSel=d.date;calMon=d.date.slice(0,7)}boot();toast('Backup opened')}catch(e){toast(f.name+' could not be read')}}
   if(!dx.length)return;
   const bufs=[];for(const f of dx)bufs.push({name:f.name,buf:await f.arrayBuffer()});
@@ -848,7 +929,7 @@ $('#home').addEventListener('click',async e=>{const o=e.target.closest('[data-op
   const mo=e.target.closest('[data-mon]');if(mo){const [y,m]=calMon.split('-').map(Number);const d=new Date(y,m-1+(+mo.dataset.mon),1);calMon=isoOf(d).slice(0,7);renderHome();return}
   const d=e.target.closest('[data-del]');if(!d)return;const lib=d.dataset.lib==='1';
   if(!await ask(lib?'Reset this clinic? All visit entries for it on this computer are cleared. Your prepared notes stay.':'Delete this clinic and all its entries from this computer? Save a backup first if you may need it.',lib?'Reset':'Delete'))return;
-  {const c=await DB.get('clinic:'+d.dataset.del);if(c)for(const q of c.patients||[])for(const m of q.media||[])await DB.del('media:'+m.id)}
+  {const c=await DB.get('clinic:'+d.dataset.del);if(c)for(const q of c.patients||[]){for(const m of q.media||[])await DB.del('media:'+m.id);if(q.ink)await DB.del('ink:'+q.id)}}
   await DB.del('clinic:'+d.dataset.del);renderHome()});
 function closeMenu(){$('#menu').classList.add('hide');$('#menuBtn').setAttribute('aria-expanded','false')}
 $('#menuBtn').addEventListener('click',ev=>{ev.stopPropagation();const h=$('#menu').classList.toggle('hide');$('#menuBtn').setAttribute('aria-expanded',String(!h))});
@@ -937,7 +1018,8 @@ $('#dlBtn').addEventListener('click',async()=>{
   catch(e){toast(e&&e.code==='none'?'No patients marked seen yet':e&&e.code==='declined'?'Download cancelled':'Download not available here')}
 });
 $('#bkBtn').addEventListener('click',async()=>{
-  flush();try{await dl.save({filename:S.title.replace(/[^\w .-]+/g,' ').trim()+' backup '+fmtDate(S.date).replace(/\//g,'-')+'.json',data:JSON.stringify(S)});toast('Backup saved')}
+  flush();const out=JSON.parse(JSON.stringify(S));out.__ink={};for(const q of S.patients){if(q.ink){const d=await DB.get('ink:'+q.id);if(d)out.__ink[q.id]=d}}
+  try{await dl.save({filename:S.title.replace(/[^\w .-]+/g,' ').trim()+' backup '+fmtDate(S.date).replace(/\//g,'-')+'.json',data:JSON.stringify(out)});toast('Backup saved')}
   catch(e){toast(e&&e.code==='declined'?'Backup cancelled':'Saving not available here')}
 });
 
@@ -957,7 +1039,7 @@ dl={save({filename,data}){
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
   return dialog('<h4>File ready</h4><p>'+esc(filename)+'</p><p class="note-s">'+(ios?'Tap Save, then \u201cSave to Files\u201d.':'Tap Save to download it.')+'</p><div class="acts"><button class="btn" data-r="x">Cancel</button><button class="btn pri" data-r="go">Save</button></div>',r=>{if(r==='go')go();return r})
     .then(r=>{if(!r)throw{code:'declined'};return{status:'saved'}})}};
-const APPV='20261212161831';
+const APPV='20261214102352';
 window.pwaFooter=()=>{const el=$('#appver');if(!el)return;const v=APPV.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d).*/,'$3/$2/$1 $4:$5');
   el.innerHTML='<button class="btn sm" id="updBtn">Check for updates</button><span class="note-s">Version '+v+'</span>';
   el.querySelector('#updBtn').onclick=async()=>{if(!navigator.onLine){toast('No internet. Connect and try again.');return}
